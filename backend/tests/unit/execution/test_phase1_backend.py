@@ -14,8 +14,10 @@ from src.core.exchange.types import ExchangeFilters
 from src.models.account import AccountSnapshot
 from src.models.account_entity import RiskProfile
 from src.models.audit_log import AuditLog
+from src.models.order import Order
 from src.models.position import Position
 from src.models.symbol_config import SymbolConfig
+from src.models.trade import Trade
 from src.schemas.manual_order import ManualOrderCreate
 from src.services.execution.corporate_action import CorporateActionService
 from src.services.execution.funding_service import FundingService
@@ -456,3 +458,150 @@ def test_corporate_action_cancels_open_orders(session):
     session.refresh(order)
     assert order.status == OrderStatus.CANCELLED.value
     assert result["triggered"][0]["cancel_orders"]["ok"]
+
+
+def test_reconcile_close_new_then_fill_closes_position(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED")
+    executor = OrderExecutor(session, adapter)
+    _, position = executor.open_long(
+        proposal=_proposal(entry_type="MARKET"), decision_id=31, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    session.commit()
+    assert position is not None
+    adapter.fill_mode = "NEW"
+    trade = executor.close_position(
+        position=position, reason="manual_close", decision_id=None,
+        account_id=1, trading_mode="testnet",
+    )
+    session.commit()
+    session.refresh(position)
+    assert trade is None
+    assert position.status == PositionStatus.OPEN.value
+    close_order = session.execute(
+        select(Order).where(Order.intent == "CLOSE_LONG").order_by(Order.id.desc())
+    ).scalars().first()
+    assert close_order is not None
+    assert close_order.status == OrderStatus.PENDING.value
+    adapter.fill_order(close_order.binance_order_id)
+    executor.reconcile_open_orders(trading_mode="testnet")
+    session.commit()
+    session.refresh(position)
+    session.refresh(close_order)
+    assert close_order.status == OrderStatus.FILLED.value
+    assert position.status == PositionStatus.CLOSED.value
+    trades = session.execute(select(Trade).where(Trade.position_id == position.id)).scalars().all()
+    assert len(trades) == 1
+    assert float(trades[0].quantity) == pytest.approx(float(close_order.quantity))
+
+
+def test_reconcile_partial_close_only_reduces_filled_qty(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED")
+    executor = OrderExecutor(session, adapter)
+    _, position = executor.open_long(
+        proposal=_proposal(entry_type="MARKET"), decision_id=32, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    session.commit()
+    open_qty = float(position.quantity)
+    adapter.fill_mode = "NEW"
+    executor.close_position(
+        position=position, reason="partial", decision_id=None,
+        account_id=1, trading_mode="testnet", quantity=open_qty,
+    )
+    session.commit()
+    close_order = session.execute(
+        select(Order).where(Order.intent.in_(["CLOSE_LONG", "REDUCE"])).order_by(Order.id.desc())
+    ).scalars().first()
+    adapter.fill_order(close_order.binance_order_id, quantity=open_qty / 2)
+    executor.reconcile_open_orders(trading_mode="testnet")
+    session.commit()
+    session.refresh(position)
+    session.refresh(close_order)
+    assert close_order.status == OrderStatus.PARTIALLY_FILLED.value
+    assert position.status == PositionStatus.OPEN.value
+    assert float(position.quantity) == pytest.approx(open_qty / 2)
+    adapter.fill_order(close_order.binance_order_id)
+    executor.reconcile_open_orders(trading_mode="testnet")
+    session.commit()
+    session.refresh(position)
+    assert position.status == PositionStatus.CLOSED.value
+
+
+def test_reconcile_close_ignores_other_trading_mode(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED")
+    executor = OrderExecutor(session, adapter)
+    _, position = executor.open_long(
+        proposal=_proposal(entry_type="MARKET"), decision_id=33, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    session.commit()
+    adapter.fill_mode = "NEW"
+    executor.close_position(
+        position=position, reason="manual_close", decision_id=None,
+        account_id=1, trading_mode="testnet",
+    )
+    session.commit()
+    close_order = session.execute(select(Order).where(Order.intent == "CLOSE_LONG")).scalars().first()
+    adapter.fill_order(close_order.binance_order_id)
+    executor.reconcile_open_orders(trading_mode="mainnet")
+    session.commit()
+    session.refresh(position)
+    assert position.status == PositionStatus.OPEN.value
+
+
+def test_auto_futures_open_uses_default_crypto_leverage(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED")
+    executor = OrderExecutor(session, adapter)
+    order, position = executor.open_long(
+        proposal=_proposal(
+            entry_type="MARKET", market_type="USDM_PERP", leverage=None,
+            stop_loss=49_000.0, take_profit=52_000.0,
+        ),
+        decision_id=41, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    session.commit()
+    assert order is not None
+    assert float(order.leverage) == 3
+    assert adapter.leverage_set["BTCUSDT"] == 3
+    assert position is not None
+    assert float(position.leverage) == 3
+
+
+def test_auto_futures_open_uses_default_stock_token_leverage(session):
+    session.add(SymbolConfig(
+        symbol="AAPLUSDT", base_asset="AAPL", quote_asset="USDT",
+        enabled=True, asset_class="US_STOCK_TOKEN", market_type="USDM_PERP", exchange_symbol="AAPLUSDT",
+    ))
+    session.commit()
+    adapter = SimulatedAdapter(fill_mode="FILLED", prices={"AAPLUSDT": 200.0})
+    executor = OrderExecutor(session, adapter)
+    order, position = executor.open_long(
+        proposal=_proposal(
+            symbol="AAPLUSDT", entry_type="MARKET", entry_price=200.0,
+            market_type="USDM_PERP", asset_class="US_STOCK_TOKEN", leverage=None,
+            stop_loss=190.0, take_profit=220.0,
+        ),
+        decision_id=42, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=200.0,
+    )
+    session.commit()
+    assert float(order.leverage) == 2
+    assert adapter.leverage_set["AAPLUSDT"] == 2
+    assert float(position.leverage) == 2
+
+
+def test_auto_futures_open_rejects_leverage_above_bracket(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", leverage_cap=2)
+    executor = OrderExecutor(session, adapter)
+    result = executor.open_long(
+        proposal=_proposal(
+            entry_type="MARKET", market_type="USDM_PERP", leverage=None,
+            stop_loss=49_000.0, take_profit=52_000.0,
+        ),
+        decision_id=43, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    assert result is None
+    assert adapter.submit_calls == []

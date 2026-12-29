@@ -35,6 +35,24 @@ def test_get_ticker_24h_maps_fields():
     assert t.quote_volume_24h == 617280000.0
 
 
+def test_get_ticker_24h_futures_uses_futures_endpoint():
+    mc = MagicMock()
+    mc.futures_ticker.return_value = {
+        "symbol": "BTCUSDT",
+        "lastPrice": "50100.0",
+        "priceChangePercent": "1.50",
+        "highPrice": "51000",
+        "lowPrice": "49000",
+        "volume": "2000",
+        "quoteVolume": "100000000",
+    }
+    t = _adapter(mc).get_ticker_24h("BTCUSDT", market_type="USDM_PERP")
+    assert t is not None
+    assert t.last_price == 50100.0
+    mc.futures_ticker.assert_called_once_with(symbol="BTCUSDT")
+    mc.get_ticker.assert_not_called()
+
+
 def test_get_ticker_24h_returns_none_on_error():
     mc = MagicMock()
     mc.get_ticker.side_effect = RuntimeError("boom")

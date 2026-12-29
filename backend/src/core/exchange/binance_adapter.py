@@ -149,7 +149,12 @@ class BinanceAdapter(ExchangeAdapter):
         """24h 行情统计; 失败静默返 None (装饰性数据, 不重试不上抛)。"""
         try:
             self._limiter.acquire(1)
-            raw = self._client.get_ticker(symbol=symbol)
+            if market_type == "SPOT":
+                raw = self._client.get_ticker(symbol=symbol)
+            else:
+                raw = self._client.futures_ticker(symbol=symbol)
+                if isinstance(raw, list):
+                    raw = raw[0]
             return Ticker24h(
                 symbol=raw["symbol"],
                 last_price=float(raw["lastPrice"]),

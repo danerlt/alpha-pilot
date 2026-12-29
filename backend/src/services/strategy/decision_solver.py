@@ -73,6 +73,8 @@ class DecisionSolver:
         timeframe: str,
         factor_snapshot_id: int | None,
         source: str = "ai_trader",
+        market_type: str = "SPOT",
+        asset_class: str | None = None,
     ) -> tuple[DecisionProposal, int]:
         """Returns (proposal, ai_decisions_id). Never raises on normal
         error paths — fall back to HOLD and record the reason."""
@@ -117,8 +119,8 @@ class DecisionSolver:
                 stop_loss=data.get("stop_loss"),
                 take_profit=data.get("take_profit"),
                 position_size_pct=size,
-                market_type=data.get("market_type") or "SPOT",
-                asset_class=data.get("asset_class"),
+                market_type=market_type or data.get("market_type") or "SPOT",
+                asset_class=asset_class or data.get("asset_class"),
                 leverage=data.get("leverage"),
                 margin_mode=data.get("margin_mode"),
                 strategy_mode=data.get("strategy_mode", "ai_trend"),
@@ -147,6 +149,8 @@ class DecisionSolver:
                 reason=fallback_reason,
                 factor_snapshot_id=factor_snapshot_id,
             )
+            proposal.market_type = market_type or "SPOT"
+            proposal.asset_class = asset_class
             proposal.prompt_template_id = prompt_bundle.template_id
             proposal.source = source
             if llm_result is not None:

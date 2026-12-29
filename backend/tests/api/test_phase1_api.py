@@ -69,6 +69,14 @@ def client():
     reset_task_dispatcher()
 
 
+def test_place_order_omitted_market_type_still_rejected(client):
+    cli, _, _ = client
+    r = cli.post("/api/orders", json={"symbol": "BTCUSDT", "side": "BUY", "qty": 0.02, "sl": 49900, "tp": 50500})
+    assert r.status_code == 200
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "600011"
+
+
 def test_precheck_omitted_market_type_returns_600011(client):
     cli, _, _ = client
     r = cli.post("/api/orders/precheck", json={"symbol": "BTCUSDT", "side": "BUY", "qty": 0.02, "sl": 49900, "tp": 50500})

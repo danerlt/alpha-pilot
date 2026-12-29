@@ -68,17 +68,25 @@ def _parse_csv(value: str) -> list[str]:
     return [s.strip() for s in value.split(",") if s.strip()]
 
 
-def _load_pipeline_symbols(db: Session, settings) -> list[str]:
+def _load_pipeline_symbols(db: Session, settings) -> list[dict]:
     """C1(ADR-0001): 交易标的以 symbol_configs(enabled) 表为准，前端可增删/启停并实时生效。
 
     表空时回退 env ``PIPELINE_SYMBOLS``（seed 兜底，避免决策链无标的空转）。
+    返回每条启用配置的 symbol + market_type + asset_class, 同一标的现货/永续分别跑。
     """
     from src.cruds import symbol_config_crud
 
     enabled = symbol_config_crud.find_enabled(db)
     if enabled:
-        return [sc.symbol for sc in enabled]
-    return _parse_csv(settings.PIPELINE_SYMBOLS)
+        return [
+            {
+                "symbol": sc.symbol,
+                "market_type": sc.market_type or "SPOT",
+                "asset_class": sc.asset_class,
+            }
+            for sc in enabled
+        ]
+    return [{"symbol": s, "market_type": "SPOT", "asset_class": None} for s in _parse_csv(settings.PIPELINE_SYMBOLS)]
 
 
 def new_strategy_pipeline_job() -> None:

@@ -179,6 +179,12 @@ class OrderExecutor:
         reduce_only: bool = False,
     ) -> tuple[Order, Position | None] | None:
         market_type = proposal.market_type or MarketType.SPOT.value
+        if is_futures(market_type):
+            try:
+                proposal.leverage = self._resolve_futures_leverage(proposal, account_id=account_id)
+            except Exception as e:
+                logger.error("resolve futures leverage failed symbol=%s: %s", proposal.symbol, e)
+                return None
 
         request = OrderRequest(
             symbol=proposal.symbol,
@@ -211,7 +217,7 @@ class OrderExecutor:
             position_side=position_side,
             reduce_only=reduce_only,
             intent=intent,
-            leverage=proposal.leverage if is_futures(market_type) else None,
+            leverage=float(proposal.leverage) if is_futures(market_type) and proposal.leverage else None,
             stop_loss=proposal.stop_loss,
             take_profit=proposal.take_profit,
         )
@@ -393,11 +399,28 @@ class OrderExecutor:
                 logger.exception("reconcile get_order failed order_id=%s", order_row.id)
                 continue
             prev_filled = float(order_row.filled_quantity or 0)
+            self._apply_exchange_result(order_row, result, current_price=float(order_row.avg_fill_price or order_row.price or 0))
             fill_price = float(order_row.avg_fill_price or order_row.price or 0)
-            self._apply_exchange_result(order_row, result, current_price=fill_price or 0.0)
             new_filled = float(order_row.filled_quantity or 0)
             delta = new_filled - prev_filled
-            if delta > 0 and order_row.intent in {"OPEN_LONG", "OPEN_SHORT", None} and order_row.side in {"BUY", "SELL"}:
+            is_close = (
+                order_row.intent in {"CLOSE_LONG", "CLOSE_SHORT", "REDUCE"}
+                or bool(order_row.reduce_only)
+            )
+            if delta > 0 and is_close:
+                position = self._session.get(Position, order_row.position_id) if order_row.position_id else None
+                if position is None or position.trading_mode != trading_mode or position.status != PositionStatus.OPEN.value:
+                    logger.error("reconcile close fill missing open position order_id=%s", order_row.id)
+                    updated += 1
+                    continue
+                exit_price = float(order_row.avg_fill_price or fill_price or position.current_price or position.entry_price)
+                self._apply_close_fill(
+                    position=position, order_row=order_row, filled_qty=delta,
+                    exit_price=exit_price, reason=order_row.intent or "reconcile_close",
+                    decision_id=order_row.ai_decision_id, account_id=account_id,
+                    trading_mode=trading_mode, trace_id=order_row.trace_id,
+                )
+            elif delta > 0 and order_row.intent in {"OPEN_LONG", "OPEN_SHORT", None} and order_row.side in {"BUY", "SELL"}:
                 if order_row.intent in {None, "OPEN_LONG", "OPEN_SHORT"} and not order_row.reduce_only:
                     sl = float(order_row.stop_loss) if order_row.stop_loss is not None else None
                     if sl is None or sl <= 0:
@@ -428,8 +451,37 @@ class OrderExecutor:
             updated += 1
         return updated
 
+    def _resolve_futures_leverage(self, proposal: DecisionProposal, *, account_id: int) -> float:
+        from src.cruds.account_entity_crud import risk_profile_crud
+        from src.models.symbol_config import SymbolConfig
+        from src.services.execution.futures_risk import default_leverage, effective_max_leverage
+
+        profile = risk_profile_crud.find_active(self._session, account_id=account_id)
+        if profile is None:
+            raise RuntimeError("missing active risk_profile for futures leverage")
+        asset_class = proposal.asset_class
+        cfg = self._session.execute(
+            select(SymbolConfig).where(
+                SymbolConfig.symbol == proposal.symbol,
+                SymbolConfig.market_type == (proposal.market_type or "USDM_PERP"),
+            )
+        ).scalars().first()
+        if not asset_class and cfg is not None:
+            asset_class = cfg.asset_class
+        leverage = float(proposal.leverage) if proposal.leverage is not None else float(default_leverage(profile, asset_class))
+        exchange_cap = self._adapter.get_leverage_bracket_cap(proposal.symbol)
+        if exchange_cap is None:
+            raise RuntimeError("exchange leverage bracket unavailable")
+        override = float(cfg.max_leverage_override) if cfg is not None and cfg.max_leverage_override else None
+        cap = effective_max_leverage(profile=profile, asset_class=asset_class, exchange_cap=exchange_cap, symbol_override=override)
+        if leverage < 1 or leverage > cap:
+            raise RuntimeError(f"leverage {leverage} exceeds cap {cap}")
+        return leverage
+
     def _prepare_futures(self, proposal: DecisionProposal) -> None:
-        leverage = int(proposal.leverage or 1)
+        if proposal.leverage is None:
+            raise RuntimeError("futures leverage unresolved")
+        leverage = int(proposal.leverage)
         margin_mode = proposal.margin_mode or "ISOLATED"
         try:
             self._adapter.set_margin_mode(proposal.symbol, margin_mode)
