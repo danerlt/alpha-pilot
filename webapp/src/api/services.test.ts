@@ -3,13 +3,15 @@ import { describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
 import { server } from "@/test/setup";
 import { ApiError } from "./client";
-import { authApi, ordersApi, positionsApi } from "./services";
+import { authApi, commandsApi, ordersApi, positionsApi, strategyApi } from "./services";
 
 describe("守卫预检（拒绝路径必测）", () => {
   it("开仓未设止损 → REJECT，sl_distance 项 fail（soft）", async () => {
     const res = await ordersApi.precheck({
       symbol: "BTCUSDT",
+      marketType: "SPOT",
       side: "BUY",
+      intent: "OPEN_LONG",
       type: "MARKET",
       qty: 0.01,
       reduceOnly: false,
@@ -23,7 +25,9 @@ describe("守卫预检（拒绝路径必测）", () => {
   it("名义超余额 → REJECT，balance 项 fail（physical 不可覆盖）", async () => {
     const res = await ordersApi.precheck({
       symbol: "BTCUSDT",
+      marketType: "SPOT",
       side: "BUY",
+      intent: "OPEN_LONG",
       type: "MARKET",
       qty: 1,
       price: 68863,
@@ -40,7 +44,9 @@ describe("守卫预检（拒绝路径必测）", () => {
   it("设止损 + 合法数量 → PASS", async () => {
     const res = await ordersApi.precheck({
       symbol: "BTCUSDT",
+      marketType: "SPOT",
       side: "BUY",
+      intent: "OPEN_LONG",
       type: "MARKET",
       qty: 0.01,
       sl: 64000,
@@ -70,6 +76,63 @@ describe("统一响应包解包", () => {
     const positions = await positionsApi.list();
     expect(Array.isArray(positions)).toBe(true);
     expect(positions[0]).toHaveProperty("symbol");
+  });
+});
+
+describe("第一阶段契约调用", () => {
+  it("预检省略 market_type 时拒绝", async () => {
+    server.use(
+      http.post("/api/orders/precheck", () =>
+        HttpResponse.json({
+          success: false,
+          code: "600011",
+          message: "手动下单必须指定 market_type",
+          data: null,
+        }),
+      ),
+    );
+    await expect(
+      ordersApi.precheck({
+        symbol: "BTCUSDT",
+        marketType: "SPOT",
+        side: "BUY",
+        intent: "OPEN_LONG",
+        type: "MARKET",
+        qty: 0.01,
+        sl: 64000,
+        reduceOnly: false,
+      }),
+    ).rejects.toMatchObject({ code: "600011" });
+  });
+
+  it("撤销已成交订单返回 600018", async () => {
+    await expect(ordersApi.cancel("1")).rejects.toMatchObject({ code: "600018" });
+  });
+
+  it("急停请求显式携带 cancel_open_orders: true", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/commands/emergency-stop", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          success: true,
+          code: "0",
+          message: "ok",
+          data: { task_id: "task_estop_1", engine: "paused" },
+        });
+      }),
+    );
+    const accepted = await commandsApi.emergencyStop("manual");
+    expect(accepted.engine).toBe("paused");
+    expect(body).toMatchObject({
+      confirmation: "EMERGENCY STOP",
+      cancel_open_orders: true,
+    });
+  });
+
+  it("修改硬风控走 POST /api/risk/limits 且带确认口令", async () => {
+    const updated = await strategyApi.updateRiskLimits({ max_daily_loss_pct: 0.04 }, "weekly tune");
+    expect(updated.maxDailyLossPct).toBe(0.04);
   });
 });
 

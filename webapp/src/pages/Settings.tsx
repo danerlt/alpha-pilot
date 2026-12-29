@@ -1,6 +1,6 @@
 /**
  * 设置（handoff/02 P11，后端 P4 契约接真）—— 四分区：交易所 / AI 模型 / 通知 / 账户偏好。
- * 密钥只显示脱敏尾 4 位（输入留空 = 不修改）；紧急停止 = close-all + 暂停引擎（口令确认）。
+ * 密钥只显示脱敏尾 4 位（输入留空 = 不修改）；紧急停止走单次 POST /api/commands/emergency-stop。
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -27,12 +27,15 @@ import {
 } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TwoFaDialog } from "@/components/settings/TwoFaDialog";
-import { commandsApi, settingsApi } from "@/api/services";
+import { commandsApi, settingsApi, tasksApi } from "@/api/services";
 import {
   useExchangeSettings,
+  useKillSwitch,
   useLlmSettings,
   useNotificationSettings,
 } from "@/api/queries";
+import { bizErrorMessage } from "@/lib/bizErrors";
+import type { EmergencyStopResult } from "@/api/types";
 import { qk } from "@/api/queryClient";
 import { useMe } from "@/auth/auth";
 import type { ExchangeTestResult } from "@/api/types";
@@ -685,20 +688,82 @@ function NotifySection() {
 }
 
 // ---------- 账户偏好 ----------
+function formatStepItem(item: { id?: string | number; symbol?: string; reason?: string; message?: string }) {
+  return [item.symbol, item.id != null ? `#${item.id}` : null, item.reason ?? item.message].filter(Boolean).join(" · ");
+}
+
 function AccountSection() {
+  const queryClient = useQueryClient();
   const { data: me } = useMe();
+  const { data: engine } = useKillSwitch();
   const [stopOpen, setStopOpen] = useState(false);
+  const [resumeOpen, setResumeOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [twoFaOpen, setTwoFaOpen] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [stopResult, setStopResult] = useState<EmergencyStopResult | null>(() => {
+    try {
+      const raw = sessionStorage.getItem("ap.estop.result");
+      return raw ? (JSON.parse(raw) as EmergencyStopResult) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [taskId, setTaskId] = useState<string | null>(() => sessionStorage.getItem("ap.estop.task"));
 
   const emergencyStop = async () => {
     setStopping(true);
+    setStopError(null);
     try {
-      await commandsApi.closeAll();
-      await commandsApi.pause();
+      const accepted = await commandsApi.emergencyStop("manual");
+      setTaskId(accepted.taskId);
       setStopOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["killSwitch"] });
+      let result: EmergencyStopResult | null = null;
+      for (let i = 0; i < 20; i++) {
+        const task = await tasksApi.get(accepted.taskId);
+        if (task.result) {
+          result = task.result;
+          break;
+        }
+        if (task.status === "FAILED" || task.status === "failed") {
+          throw new Error(task.errorMessage || "急停任务失败");
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (!result) {
+        setStopError("急停已受理，引擎已暂停，但尚未取到分步明细，请稍后刷新任务状态。");
+      } else {
+        setStopResult(result);
+        sessionStorage.setItem("ap.estop.result", JSON.stringify(result));
+        sessionStorage.setItem("ap.estop.task", accepted.taskId);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["positions"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } catch (e) {
+      setStopError(bizErrorMessage(e, "紧急停止失败"));
     } finally {
       setStopping(false);
+    }
+  };
+
+  const resumeEngine = async () => {
+    setResuming(true);
+    setResumeError(null);
+    try {
+      await commandsApi.resume("manual_resume");
+      setResumeOpen(false);
+      setStopResult(null);
+      setTaskId(null);
+      sessionStorage.removeItem("ap.estop.result");
+      sessionStorage.removeItem("ap.estop.task");
+      await queryClient.invalidateQueries({ queryKey: ["killSwitch"] });
+    } catch (e) {
+      setResumeError(bizErrorMessage(e, "恢复引擎失败"));
+    } finally {
+      setResuming(false);
     }
   };
 
@@ -737,16 +802,50 @@ function AccountSection() {
       <Card title="危险区" style={{ borderColor: "rgba(255,77,109,.25)" }}>
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <div className="text-sm font-medium text-rose">清空所有持仓并停止引擎</div>
-            <div className="text-xs text-fg-3">立即市价平掉所有仓位并暂停自动交易</div>
+            <div className="text-sm font-medium text-rose">紧急停止 · 暂停引擎、撤销挂单并平掉全部持仓</div>
+            <div className="text-xs text-fg-3">
+              单次调用原子急停接口。当前引擎：{engine?.state === "paused" ? "已暂停" : engine?.state === "active" ? "运行中" : "未知"}
+            </div>
           </div>
-          <button
-            onClick={() => setStopOpen(true)}
-            className="cursor-pointer rounded-[9px] border border-rose bg-rose-soft px-4 py-[9px] text-xs font-semibold text-rose hover:brightness-110"
-          >
-            紧急停止
-          </button>
+          {engine?.state === "paused" ? (
+            <button
+              onClick={() => setResumeOpen(true)}
+              className="cursor-pointer rounded-[9px] border border-mint bg-mint-soft px-4 py-[9px] text-xs font-semibold text-mint hover:brightness-110"
+            >
+              人工恢复
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setStopError(null);
+                setStopOpen(true);
+              }}
+              className="cursor-pointer rounded-[9px] border border-rose bg-rose-soft px-4 py-[9px] text-xs font-semibold text-rose hover:brightness-110"
+            >
+              紧急停止
+            </button>
+          )}
         </div>
+        {stopError && <div className="mt-3 text-xs text-rose">{stopError}</div>}
+        {resumeError && <div className="mt-3 text-xs text-rose">{resumeError}</div>}
+        {taskId && (
+          <div className="mt-3 font-mono text-micro text-fg-4">任务 {taskId}</div>
+        )}
+        {stopResult && (
+          <div className="mt-3 rounded-sm border border-line-soft bg-bg-3 px-3 py-2.5 text-xs text-fg-2">
+            <div className="mb-1 font-semibold text-fg-1">
+              急停结果 · {stopResult.status === "partial" ? "部分失败" : "已完成"} · 引擎仍为暂停
+            </div>
+            <div>撤单成功 {stopResult.cancelOrders.ok.length} · 失败 {stopResult.cancelOrders.failed.length}</div>
+            <div>平仓成功 {stopResult.closePositions.ok.length} · 失败 {stopResult.closePositions.failed.length}</div>
+            {stopResult.status === "partial" && (
+              <div className="mt-1 text-amber">部分平仓或撤单失败，引擎保持暂停，不会自动恢复。</div>
+            )}
+            {[...stopResult.cancelOrders.failed, ...stopResult.closePositions.failed].map((item, i) => (
+              <div key={i} className="mt-1 font-mono text-rose">{formatStepItem(item)}</div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <TwoFaDialog
@@ -760,14 +859,32 @@ function AccountSection() {
         onClose={() => setStopOpen(false)}
         onConfirm={emergencyStop}
         busy={stopping}
-        title="紧急停止 · 全平 + 停机"
+        title="紧急停止 · 暂停 + 撤单 + 全平"
         confirmLabel="确认紧急停止"
-        requireText="STOP"
+        requireText="EMERGENCY STOP"
         body={
           <>
-            将<b className="text-rose">市价平掉所有持仓</b>并
-            <b className="text-rose">暂停自动交易引擎</b>
-            。平仓在波动行情下可能产生滑点损失，恢复需手动执行。
+            将先<b className="text-rose">暂停自动交易引擎</b>，再
+            <b className="text-rose">撤销全部未成交挂单</b>并
+            <b className="text-rose">市价平掉所有持仓</b>
+            。请求会显式传入 cancel_open_orders: true。恢复只能人工操作。
+            {stopError && <div className="mt-2 text-rose">{stopError}</div>}
+          </>
+        }
+      />
+
+      <ConfirmDialog
+        open={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        onConfirm={resumeEngine}
+        busy={resuming}
+        title="人工恢复引擎"
+        confirmLabel="确认恢复"
+        requireText="RESUME"
+        body={
+          <>
+            急停后只允许人工恢复。确认后引擎将重新接受自动交易。
+            {resumeError && <div className="mt-2 text-rose">{resumeError}</div>}
           </>
         }
       />

@@ -15,9 +15,10 @@ import { useOrders, usePositions } from "@/api/queries";
 import { usePermission } from "@/auth/permissions";
 import { qk } from "@/api/queryClient";
 import { ordersApi, positionsApi } from "@/api/services";
-import type { Position, PrecheckResult } from "@/api/types";
+import type { Order, Position, PrecheckResult } from "@/api/types";
 import { fmt, fmtSigned } from "@/lib/format";
 import { guardDisplay } from "@/lib/guardLabels";
+import { bizErrorMessage, isFilledCancelError } from "@/lib/bizErrors";
 
 export default function Positions() {
   const queryClient = useQueryClient();
@@ -27,10 +28,13 @@ export default function Positions() {
   const { data: orders = [] } = useOrders();
   const [editing, setEditing] = useState<Position | null>(null);
   const [closing, setClosing] = useState<Position | null>(null);
+  const [cancelling, setCancelling] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
   const [sl, setSl] = useState("");
   const [tp, setTp] = useState("");
   const [precheck, setPrecheck] = useState<PrecheckResult | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNote, setActionNote] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: qk.positions });
@@ -53,11 +57,15 @@ export default function Positions() {
       ordersApi
         .precheck({
           symbol: editing.symbol,
-          side: "SELL",
+          marketType: editing.marketType,
+          side: editing.side === "SHORT" ? "BUY" : "SELL",
+          intent: editing.side === "SHORT" ? "CLOSE_SHORT" : "CLOSE_LONG",
           type: "STOP",
           qty: editing.qty,
           sl: parseFloat(sl) || undefined,
           tp: parseFloat(tp) || undefined,
+          leverage: editing.leverage ?? undefined,
+          marginMode: editing.marginMode ?? undefined,
           reduceOnly: true,
         })
         .then(setPrecheck)
@@ -75,10 +83,13 @@ export default function Positions() {
   const saveSltp = async () => {
     if (!editing) return;
     setBusy(true);
+    setActionError(null);
     try {
       await positionsApi.updateSltp(editing.id, parseFloat(sl), parseFloat(tp));
       setEditing(null);
       reload();
+    } catch (e) {
+      setActionError(bizErrorMessage(e, "保存止损失败"));
     } finally {
       setBusy(false);
     }
@@ -87,10 +98,30 @@ export default function Positions() {
   const doClose = async () => {
     if (!closing) return;
     setBusy(true);
+    setActionError(null);
     try {
       await positionsApi.close(closing.id);
       setClosing(null);
       reload();
+    } catch (e) {
+      setActionError(bizErrorMessage(e, "平仓失败"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doCancel = async () => {
+    if (!cancelling) return;
+    setBusy(true);
+    setActionError(null);
+    setActionNote(null);
+    try {
+      const res = await ordersApi.cancel(cancelling.id);
+      setCancelling(null);
+      if (res.message) setActionNote(res.message);
+      reload();
+    } catch (e) {
+      setActionError(isFilledCancelError(e) ? "订单已成交，无法撤销" : bizErrorMessage(e, "撤单失败"));
     } finally {
       setBusy(false);
     }
@@ -106,8 +137,8 @@ export default function Positions() {
           </Card>
           <Card dense>
             <Stat
-              label="多头"
-              value={positions.filter((p) => p.side === "LONG").length}
+              label="多头 / 空头"
+              value={`${positions.filter((p) => p.side === "LONG").length} / ${positions.filter((p) => p.side === "SHORT").length}`}
               sub={positions.map((p) => p.symbol.replace("USDT", "")).join(" · ") || "—"}
             />
           </Card>
@@ -126,6 +157,13 @@ export default function Positions() {
             />
           </Card>
         </div>
+
+        {actionError && (
+          <div className="rounded-sm border border-rose/30 bg-rose-soft px-3 py-2 text-xs text-rose">{actionError}</div>
+        )}
+        {actionNote && (
+          <div className="rounded-sm border border-amber/30 bg-amber-soft px-3 py-2 text-xs text-amber">{actionNote}</div>
+        )}
 
         {/* 持仓表 */}
         <Card title="持仓">
@@ -155,7 +193,7 @@ export default function Positions() {
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-line">
-                  {["时间", "交易对", "方向", "类型", "数量", "价格", "状态"].map((h) => (
+                  {["时间", "交易对", "市场", "方向", "类型", "数量", "已成交", "价格", "状态", "操作"].map((h) => (
                     <th
                       key={h}
                       className="px-3 py-2.5 text-left text-micro font-medium uppercase tracking-[.06em] text-fg-3"
@@ -170,16 +208,33 @@ export default function Positions() {
                   <tr key={o.id} className="border-b border-line-soft">
                     <td className="px-3 py-2.5 font-mono text-fg-3">{o.ts}</td>
                     <td className="px-3 py-2.5 font-mono font-semibold text-fg-1">{o.symbol}</td>
+                    <td className="px-3 py-2.5 font-mono text-fg-3">{o.marketType === "SPOT" ? "现货" : "永续"}</td>
                     <td className="px-3 py-2.5">
                       <Pill tone={o.side === "BUY" ? "mint" : "rose"}>{o.side}</Pill>
                     </td>
                     <td className="px-3 py-2.5 font-mono text-[11px] text-fg-2">{o.type}</td>
                     <td className="px-3 py-2.5 font-mono text-fg-1">{o.qty}</td>
+                    <td className="px-3 py-2.5 font-mono text-fg-1">{o.filledQuantity}</td>
                     <td className="px-3 py-2.5 font-mono text-fg-1">{fmt(o.price)}</td>
                     <td className="px-3 py-2.5">
                       <Pill tone={o.status === "FILLED" ? "mint" : o.status === "WORKING" ? "cyan" : "default"}>
                         {o.status}
                       </Pill>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {canTrade && o.status === "WORKING" ? (
+                        <button
+                          onClick={() => {
+                            setActionError(null);
+                            setCancelling(o);
+                          }}
+                          className="cursor-pointer rounded-xs border border-rose bg-rose-soft px-2.5 py-1 text-xs text-rose"
+                        >
+                          撤单
+                        </button>
+                      ) : (
+                        <span className="font-mono text-micro text-fg-4">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -260,6 +315,28 @@ export default function Positions() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={cancelling !== null}
+        onClose={() => setCancelling(null)}
+        onConfirm={doCancel}
+        busy={busy}
+        title={cancelling ? `撤单确认 · ${cancelling.symbol}` : ""}
+        confirmLabel="确认撤单"
+        requireText="CANCEL ORDER"
+        body={
+          cancelling && (
+            <>
+              将撤销挂单 <b className="font-mono text-fg-1">{cancelling.symbol}</b> · {cancelling.type} · 数量{" "}
+              <b className="font-mono">{cancelling.qty}</b>。
+              {(cancelling.type === "STOP" || cancelling.type === "TAKE_PROFIT") && (
+                <div className="mt-2 text-amber">撤销止损/止盈类条件单后，该持仓将失去对应保护。</div>
+              )}
+              {actionError && <div className="mt-2 text-rose">{actionError}</div>}
+            </>
+          )
+        }
+      />
 
       {/* 平仓确认 */}
       <ConfirmDialog

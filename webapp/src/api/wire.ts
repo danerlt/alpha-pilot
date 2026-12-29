@@ -23,39 +23,121 @@ import type {
   LlmSettings,
   LlmTestResult,
   NotificationSettings,
+  EmergencyStopResult,
+  EngineStatus,
+  HealthStatus,
   MarketSymbol,
   MonthlyPnl,
   Order,
+  OrderCancelResult,
   PerformanceSummary,
   PermissionRow,
   Position,
   PrecheckResult,
   Regime,
+  RiskLimits,
   RiskState,
+  TaskStatus,
   Ticker,
   Trade,
   User,
 } from "./types";
+import {
+  asAssetClass,
+  asMarketType,
+  asPositionSide,
+  type MarginMode,
+  type OrderIntent,
+} from "@/lib/market";
+import { formatLimitPct } from "@/lib/limits";
 
 type S = components["schemas"];
 export type WireRiskState = S["RiskStateOut"];
 export type WireAccount = S["AccountSnapshotRead"];
-export type WirePosition = S["PositionRead"];
+export type WirePosition = S["PositionRead"] & {
+  side?: string | null;
+  market_type?: string | null;
+  asset_class?: string | null;
+  mark_price?: number | null;
+  leverage?: number | null;
+  margin_mode?: string | null;
+  margin_usdt?: number | null;
+  liquidation_price?: number | null;
+  close_state?: string | null;
+  close_reason?: string | null;
+};
 export type WireDecision = S["DecisionRead"];
 export type WireDecisionDetail = S["DecisionDetailOut"];
-export type WireMarketSymbol = S["MarketSymbolRead"];
+export type WireMarketSymbol = S["MarketSymbolRead"] & {
+  asset_class?: string | null;
+  market_type?: string | null;
+  status?: string | null;
+};
 export type WireKline = S["KlineRead"];
-export type WireTicker = S["TickerOut"];
+export type WireTicker = S["TickerOut"] & { market_type?: string | null };
 export type WirePrecheck = S["PrecheckOut"];
 export type WireUser = S["UserRead"];
 export type WireLogin = S["LoginOut"];
 export type WireRoles = S["RolesOut"];
-export type WireTrade = S["TradeRead"];
-export type WireOrder = S["OrderListItemRead"];
+export type WireTrade = S["TradeRead"] & {
+  market_type?: string | null;
+  asset_class?: string | null;
+  position_side?: string | null;
+  leverage?: number | null;
+  funding_pnl?: number | null;
+};
+export type WireOrder = S["OrderListItemRead"] & {
+  market_type?: string | null;
+  asset_class?: string | null;
+  position_side?: string | null;
+  reduce_only?: boolean | null;
+  intent?: string | null;
+  leverage?: number | null;
+  filled_quantity?: number | null;
+};
 export type WireLabCandidate = S["LabCandidateRead"];
 export type WireLabHistory = S["LabHistoryItemRead"];
 export type WireCatchup = S["CatchupOut"];
-export type WireRiskLimits = S["RiskLimitsOut"];
+export type WireRiskLimits = S["RiskLimitsOut"] & {
+  max_leverage_crypto?: number | null;
+  max_leverage_stock_token?: number | null;
+  margin_mode_default?: string | null;
+  max_futures_margin_pct?: number | null;
+  max_futures_gross_exposure_pct?: number | null;
+};
+
+export interface WireOrderCancel {
+  order_id: number;
+  status: string;
+  filled_quantity: number;
+  message?: string | null;
+}
+
+export interface WireEmergencyStopAccepted {
+  task_id: string | number;
+  engine: string;
+}
+
+export interface WireTaskStatus {
+  id?: number | string;
+  task_id?: string | number;
+  status?: string;
+  error_message?: string | null;
+  result?: unknown;
+  engine?: string;
+  cancel_orders?: { ok?: unknown[]; failed?: unknown[] };
+  close_positions?: { ok?: unknown[]; failed?: unknown[] };
+}
+
+export interface WireKillSwitch {
+  state: string;
+}
+
+export interface WireHealth {
+  status?: string;
+  trading_mode?: string | null;
+  version?: string | null;
+}
 export type WirePerfSummary = S["PerformanceSummaryOut"];
 export type WireMonthlyPnl = S["MonthlyPnlRead"];
 export type WireAttribution = S["AttributionBucketRead"];
@@ -122,14 +204,27 @@ export function fromWireAccount(w: WireAccount): AccountOverview {
 }
 
 // ---------- 持仓 / 交易 / 订单 ----------
+function asMarginMode(v: string | null | undefined): MarginMode | null {
+  if (v === "ISOLATED" || v === "CROSS") return v;
+  return null;
+}
+
+function asIntent(v: string | null | undefined): OrderIntent | null {
+  if (v === "OPEN_LONG" || v === "CLOSE_LONG" || v === "OPEN_SHORT" || v === "CLOSE_SHORT" || v === "REDUCE") {
+    return v;
+  }
+  return null;
+}
+
 export function fromWirePosition(w: WirePosition): Position {
+  const marketType = asMarketType(w.market_type);
   return {
     id: String(w.id),
     symbol: w.symbol,
-    side: "LONG",
+    side: asPositionSide(w.side),
     qty: w.quantity,
     entry: w.entry_price,
-    mark: w.current_price ?? w.entry_price,
+    mark: w.mark_price ?? w.current_price ?? w.entry_price,
     pnl: w.unrealized_pnl ?? 0,
     pnlPct: w.unrealized_pnl_pct ?? 0,
     marginPct: w.position_pct ?? 0,
@@ -137,6 +232,18 @@ export function fromWirePosition(w: WirePosition): Position {
     tp: w.take_profit ?? 0,
     age: ageFrom(w.opened_at),
     strategy: w.strategy_mode ?? "—",
+    marketType,
+    assetClass: asAssetClass(w.asset_class),
+    markPrice: w.mark_price ?? (marketType === "SPOT" ? null : w.current_price ?? null),
+    leverage: w.leverage ?? null,
+    marginMode: asMarginMode(w.margin_mode),
+    marginUsdt: w.margin_usdt ?? null,
+    liquidationPrice: w.liquidation_price ?? null,
+    closeState: w.close_state === "pending_close" ? "pending_close" : null,
+    closeReason:
+      w.close_reason === "SUSPENSION" || w.close_reason === "SPLIT" || w.close_reason === "DELIST"
+        ? w.close_reason
+        : null,
   };
 }
 
@@ -167,16 +274,24 @@ export function fromWireOrder(w: WireOrder): Order {
         : status === "CANCELED" || status === "CANCELLED"
           ? "CANCELED"
           : "WORKING",
+    marketType: asMarketType(w.market_type),
+    assetClass: asAssetClass(w.asset_class),
+    positionSide: w.position_side ? asPositionSide(w.position_side) : null,
+    reduceOnly: w.reduce_only ?? false,
+    intent: asIntent(w.intent),
+    leverage: w.leverage ?? null,
+    filledQuantity: w.filled_quantity ?? (status === "FILLED" ? w.quantity ?? 0 : 0),
   };
 }
 
 export function fromWireTrade(w: WireTrade): Trade {
   const reason = (w.exit_reason ?? "").toUpperCase();
+  const side = asPositionSide(w.position_side);
   return {
     id: String(w.id),
     ts: timePart(w.closed_at),
     symbol: w.symbol,
-    action: "CLOSE_LONG",
+    action: side === "SHORT" ? "CLOSE_SHORT" : "CLOSE_LONG",
     qty: w.quantity,
     entry: w.entry_price,
     exit: w.exit_price,
@@ -190,6 +305,11 @@ export function fromWireTrade(w: WireTrade): Trade {
           ? "MANUAL"
           : "AI",
     strategy: w.strategy_mode ?? "—",
+    marketType: asMarketType(w.market_type),
+    assetClass: asAssetClass(w.asset_class),
+    positionSide: side,
+    leverage: w.leverage ?? null,
+    fundingPnl: w.funding_pnl ?? null,
   };
 }
 
@@ -263,6 +383,9 @@ export function fromWireMarketSymbol(w: WireMarketSymbol): MarketSymbol {
     volume24h: w.quote_volume_24h ?? 0,
     hasPosition: w.has_position ?? false,
     regime: asRegime(w.regime),
+    assetClass: asAssetClass(w.asset_class),
+    marketType: asMarketType(w.market_type),
+    status: w.status ?? null,
   };
 }
 
@@ -278,16 +401,20 @@ export function fromWireKline(w: WireKline): Kline {
 }
 
 export function fromWireTicker(w: WireTicker): Ticker {
+  const marketType = asMarketType(w.market_type);
+  const futures = marketType !== "SPOT";
   return {
     symbol: w.symbol,
+    marketType,
+    lastPrice: w.last_price,
     high24h: w.high_24h ?? 0,
     low24h: w.low_24h ?? 0,
     volume24h: w.volume_24h ?? 0,
-    markPrice: w.mark_price ?? w.last_price,
-    indexPrice: w.index_price ?? w.last_price,
-    fundingRate: w.funding_rate ?? 0,
-    openInterest: w.open_interest ?? 0,
-    nextFundingIn: countdown(w.next_funding_time),
+    markPrice: futures ? (w.mark_price ?? w.last_price) : null,
+    indexPrice: futures ? (w.index_price ?? w.last_price) : null,
+    fundingRate: futures ? (w.funding_rate ?? null) : null,
+    openInterest: futures ? (w.open_interest ?? null) : null,
+    nextFundingIn: futures ? countdown(w.next_funding_time) : "—",
   };
 }
 
@@ -305,15 +432,102 @@ export function fromWirePrecheck(w: WirePrecheck): PrecheckResult {
 }
 
 // ---------- 风控阈值 ----------
+export function fromWireRiskLimitsRaw(w: WireRiskLimits): RiskLimits {
+  return {
+    maxPositionSizePct: w.max_position_size_pct,
+    maxDailyLossPct: w.max_daily_loss_pct,
+    maxConsecutiveLosses: w.max_consecutive_losses,
+    maxSingleRiskPct: w.max_single_risk_pct,
+    minRrRatio: w.min_rr_ratio ?? null,
+    slAtrMinMult: w.sl_atr_min_mult ?? null,
+    slAtrMaxMult: w.sl_atr_max_mult ?? null,
+    maxLeverageCrypto: w.max_leverage_crypto ?? null,
+    maxLeverageStockToken: w.max_leverage_stock_token ?? null,
+    marginModeDefault: asMarginMode(w.margin_mode_default),
+    maxFuturesMarginPct: w.max_futures_margin_pct ?? null,
+    maxFuturesGrossExposurePct: w.max_futures_gross_exposure_pct ?? null,
+  };
+}
+
 export function fromWireRiskLimits(w: WireRiskLimits): HardLimit[] {
-  return [
-    { key: "MAX_POSITION_SIZE_PCT", label: "单仓位上限", value: `${w.max_position_size_pct}%`, desc: "任一持仓占权益比例上限" },
-    { key: "MAX_DAILY_LOSS_PCT", label: "日亏损熔断", value: `${w.max_daily_loss_pct}%`, desc: "当日亏损超过即熔断，全天禁止开仓" },
-    { key: "MAX_CONSECUTIVE_LOSSES", label: "连续亏损熔断", value: `${w.max_consecutive_losses} 笔`, desc: "连续亏损达到阈值触发熔断" },
-    { key: "MAX_SINGLE_RISK_PCT", label: "单笔风险上限", value: `${w.max_single_risk_pct}%`, desc: "单笔交易最大可亏损占权益比例" },
-    { key: "MIN_RR_RATIO", label: "最小盈亏比", value: `${w.min_rr_ratio}`, desc: "开仓要求的最低风险收益比" },
-    { key: "SL_ATR_MULT", label: "止损 ATR 倍数", value: `${w.sl_atr_min_mult}–${w.sl_atr_max_mult}x`, desc: "止损距离相对 ATR 的允许区间" },
+  const raw = fromWireRiskLimitsRaw(w);
+  const rows: HardLimit[] = [
+    { key: "MAX_POSITION_SIZE_PCT", label: "单仓位上限", value: formatLimitPct(raw.maxPositionSizePct), desc: "任一持仓占权益比例上限" },
+    { key: "MAX_DAILY_LOSS_PCT", label: "日亏损熔断", value: formatLimitPct(raw.maxDailyLossPct), desc: "当日亏损超过即熔断，全天禁止开仓" },
+    { key: "MAX_CONSECUTIVE_LOSSES", label: "连续亏损熔断", value: `${raw.maxConsecutiveLosses} 笔`, desc: "连续亏损达到阈值触发熔断" },
+    { key: "MAX_SINGLE_RISK_PCT", label: "单笔风险上限", value: formatLimitPct(raw.maxSingleRiskPct), desc: "单笔交易最大可亏损占权益比例" },
+    { key: "MIN_RR_RATIO", label: "最小盈亏比", value: `${raw.minRrRatio ?? "—"}`, desc: "开仓要求的最低风险收益比" },
+    { key: "SL_ATR_MULT", label: "止损 ATR 倍数", value: `${raw.slAtrMinMult ?? "—"}–${raw.slAtrMaxMult ?? "—"}x`, desc: "止损距离相对 ATR 的允许区间" },
   ];
+  if (raw.maxLeverageCrypto != null) {
+    rows.push({ key: "MAX_LEVERAGE_CRYPTO", label: "加密货币合约杠杆上限", value: `${raw.maxLeverageCrypto}x`, desc: "超过上限的开仓一律拒绝" });
+  }
+  if (raw.maxLeverageStockToken != null) {
+    rows.push({ key: "MAX_LEVERAGE_STOCK_TOKEN", label: "股票代币合约杠杆上限", value: `${raw.maxLeverageStockToken}x`, desc: "美股/港股代币合约杠杆上限" });
+  }
+  if (raw.marginModeDefault) {
+    rows.push({ key: "MARGIN_MODE_DEFAULT", label: "默认保证金模式", value: raw.marginModeDefault, desc: "系统开仓强制使用的保证金模式" });
+  }
+  if (raw.maxFuturesMarginPct != null) {
+    rows.push({ key: "MAX_FUTURES_MARGIN_PCT", label: "单仓保证金上限", value: formatLimitPct(raw.maxFuturesMarginPct), desc: "单仓保证金占权益比例上限" });
+  }
+  if (raw.maxFuturesGrossExposurePct != null) {
+    rows.push({ key: "MAX_FUTURES_GROSS_EXPOSURE_PCT", label: "合约总敞口上限", value: formatLimitPct(raw.maxFuturesGrossExposurePct), desc: "合约总名义敞口占权益比例上限" });
+  }
+  return rows;
+}
+
+export function fromWireOrderCancel(w: WireOrderCancel): OrderCancelResult {
+  return {
+    orderId: String(w.order_id),
+    status: w.status,
+    filledQuantity: w.filled_quantity ?? 0,
+    message: w.message ?? null,
+  };
+}
+
+function asStepItems(v: unknown): EmergencyStopResult["cancelOrders"]["ok"] {
+  if (!Array.isArray(v)) return [];
+  return v.map((item) => {
+    if (item && typeof item === "object") return item as EmergencyStopResult["cancelOrders"]["ok"][number];
+    return { id: String(item) };
+  });
+}
+
+export function fromWireEmergencyStopResult(raw: unknown): EmergencyStopResult | null {
+  if (!raw || typeof raw !== "object") return null;
+  const w = raw as WireTaskStatus;
+  if (!w.cancel_orders && !w.close_positions && w.status !== "completed" && w.status !== "partial" && !w.engine) {
+    return null;
+  }
+  return {
+    engine: w.engine ?? "paused",
+    cancelOrders: { ok: asStepItems(w.cancel_orders?.ok), failed: asStepItems(w.cancel_orders?.failed) },
+    closePositions: { ok: asStepItems(w.close_positions?.ok), failed: asStepItems(w.close_positions?.failed) },
+    status: w.status ?? "completed",
+  };
+}
+
+export function fromWireTaskStatus(w: WireTaskStatus): TaskStatus {
+  const nested = w.result ?? w;
+  return {
+    taskId: String(w.task_id ?? w.id ?? ""),
+    status: String(w.status ?? ""),
+    result: fromWireEmergencyStopResult(nested),
+    errorMessage: w.error_message ?? null,
+  };
+}
+
+export function fromWireKillSwitch(w: WireKillSwitch): EngineStatus {
+  return { state: w.state };
+}
+
+export function fromWireHealth(w: WireHealth): HealthStatus {
+  return {
+    status: w.status ?? "unknown",
+    tradingMode: w.trading_mode ?? null,
+    version: w.version ?? null,
+  };
 }
 
 // ---------- 绩效 ----------

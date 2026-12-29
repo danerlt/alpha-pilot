@@ -55,4 +55,13 @@ export function startStreamBridge() {
       ),
     );
   });
+
+  stream.subscribe("task.status_changed", (payload) => {
+    const taskId = payload.task_id != null ? String(payload.task_id) : "";
+    if (!taskId) return;
+    void queryClient.invalidateQueries({ queryKey: qk.task(taskId) });
+    void queryClient.invalidateQueries({ queryKey: qk.positions });
+    void queryClient.invalidateQueries({ queryKey: qk.orders });
+    void queryClient.invalidateQueries({ queryKey: qk.killSwitch });
+  });
 }

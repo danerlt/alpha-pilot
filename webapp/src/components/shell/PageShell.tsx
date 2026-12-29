@@ -3,6 +3,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { CommandPalette } from "./CommandPalette";
 import { ChatDrawer } from "@/components/agent/ChatDrawer";
+import { EngineBanner } from "@/components/risk/EngineBanner";
 
 export function PageShell({
   title,
@@ -45,6 +46,7 @@ export function PageShell({
           onChat={() => setChatOpen(true)}
         />
         <div className={`flex-1 overflow-auto ${padded ? "p-6" : ""}`}>
+          <EngineBanner />
           {children}
         </div>
       </div>

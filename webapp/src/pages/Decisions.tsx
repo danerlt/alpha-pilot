@@ -14,6 +14,8 @@ import {
   type CardVariant,
 } from "@/components/decision/variant";
 import { HaltBanner } from "@/components/risk/HaltBanner";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { commandsApi } from "@/api/services";
 import { useApp } from "@/context/AppContext";
 import { useDecisions, useOrders } from "@/api/queries";
 import type { Decision } from "@/api/types";
@@ -28,7 +30,9 @@ const VARIANTS: { k: CardVariant; l: string }[] = [
 ];
 
 export default function Decisions() {
-  const { risk, setScene } = useApp();
+  const { risk } = useApp();
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const [resumeBusy, setResumeBusy] = useState(false);
   const { data: decisions = [] } = useDecisions();
   const { data: orders = [] } = useOrders();
   const [filter, setFilter] = useState<Filter>("all");
@@ -73,7 +77,7 @@ export default function Decisions() {
           <HaltBanner
             risk={risk}
             onAck={() => setAckHalt(true)}
-            onResolve={() => setScene("ok")}
+            onResolve={() => setResumeOpen(true)}
           />
         )}
 
@@ -249,6 +253,24 @@ export default function Decisions() {
           </div>
         )}
       </Modal>
+      <ConfirmDialog
+        open={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        onConfirm={async () => {
+          setResumeBusy(true);
+          try {
+            await commandsApi.resume("manual_resume");
+            setResumeOpen(false);
+          } finally {
+            setResumeBusy(false);
+          }
+        }}
+        busy={resumeBusy}
+        title="人工恢复引擎"
+        confirmLabel="确认恢复"
+        requireText="RESUME"
+        body="急停或熔断后只允许人工恢复，确认后才会重新开放自动交易。"
+      />
     </PageShell>
   );
 }

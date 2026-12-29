@@ -1,15 +1,23 @@
 /**
- * 手动下单面板（handoff/02 P3）—— 守卫预检走后端 API（handoff/01：不在前端复算），
- * 未过预检禁用提交；HALTED 时仅允许 Reduce-Only。
+ * 手动下单面板 —— 按 market_type 切换现货/合约字段；提交后无论预检是否通过都先出确认摘要（G-10）。
+ * 守卫预检走后端 API，前端不复算。合约开仓必须带止损；现货不展示杠杆、不提供开空。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Shield } from "lucide-react";
-import type { OrderTicketPayload, PrecheckResult } from "@/api/types";
+import type { AssetClass, MarketType, OrderIntent, OrderTicketPayload, Position, PrecheckResult } from "@/api/types";
 import { ordersApi } from "@/api/services";
 import { useApp } from "@/context/AppContext";
 import { usePermission } from "@/auth/permissions";
 import { fmt } from "@/lib/format";
 import { guardDisplay } from "@/lib/guardLabels";
+import { bizErrorMessage } from "@/lib/bizErrors";
+import {
+  clampLeverage,
+  defaultLeverage,
+  isFutures,
+  leverageCap,
+  marketTypeLabel,
+} from "@/lib/market";
 import { Card, Dot, Pill } from "@/components/ui/atoms";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -17,14 +25,34 @@ const INPUT_CLS =
   "w-full box-border rounded-sm border border-line bg-bg-3 px-2.5 py-2 font-mono text-xs text-fg-1 outline-none focus:border-line";
 const LBL_CLS = "mb-1 block text-micro tracking-[.05em] text-fg-3";
 
-type Side = "BUY" | "SELL";
 type OType = "LIMIT" | "MARKET" | "STOP";
 
-export function OrderTicket({ symbol, price }: { symbol: string; price: number }) {
+const INTENT_LABEL: Record<OrderIntent, string> = {
+  OPEN_LONG: "开多",
+  CLOSE_LONG: "平多",
+  OPEN_SHORT: "开空",
+  CLOSE_SHORT: "平空",
+  REDUCE: "减仓",
+};
+
+export function OrderTicket({
+  symbol,
+  price,
+  marketType,
+  assetClass,
+  position,
+}: {
+  symbol: string;
+  price: number;
+  marketType: MarketType;
+  assetClass: AssetClass | null;
+  position?: Position | null;
+}) {
   const { risk, account } = useApp();
   const { can } = usePermission();
   const canTrade = can("trade.manual_order");
-  const [side, setSide] = useState<Side>("BUY");
+  const futures = isFutures(marketType);
+  const [intent, setIntent] = useState<OrderIntent>("OPEN_LONG");
   const [type, setType] = useState<OType>("LIMIT");
   const [priceStr, setPriceStr] = useState(String(Math.round(price)));
   const [qty, setQty] = useState("0.01");
@@ -32,41 +60,65 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
   const [sl, setSl] = useState("");
   const [tp, setTp] = useState("");
   const [reduceOnly, setReduceOnly] = useState(false);
+  const [leverage, setLeverage] = useState(defaultLeverage(assetClass));
   const [precheck, setPrecheck] = useState<PrecheckResult | null>(null);
+  const [precheckError, setPrecheckError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+
+  const cap = leverageCap(assetClass);
+  const holdingSide = position?.side ?? null;
 
   useEffect(() => {
     setPriceStr(String(Math.round(price)));
     setSubmitted(false);
-  }, [symbol, price]);
+  }, [symbol, price, marketType]);
 
-  // 换交易对才关确认弹窗；价格实时跳动不应中断进行中的二次确认
   useEffect(() => {
     setConfirmOpen(false);
-  }, [symbol]);
+    setIntent("OPEN_LONG");
+    setReduceOnly(false);
+    setLeverage(defaultLeverage(assetClass));
+    setPlaceError(null);
+  }, [symbol, marketType, assetClass]);
+
+  const side: "BUY" | "SELL" =
+    intent === "OPEN_LONG" || intent === "CLOSE_SHORT" ? "BUY" : "SELL";
 
   const payload = useMemo<OrderTicketPayload>(
     () => ({
       symbol,
+      marketType,
       side,
+      intent: reduceOnly ? "REDUCE" : intent,
       type,
       qty: parseFloat(qty) || 0,
       price: type === "MARKET" ? undefined : parseFloat(priceStr) || undefined,
       sl: parseFloat(sl) || undefined,
       tp: parseFloat(tp) || undefined,
-      reduceOnly,
+      leverage: futures ? clampLeverage(leverage, assetClass) : undefined,
+      marginMode: futures ? "ISOLATED" : undefined,
+      reduceOnly: reduceOnly || intent === "REDUCE" || intent === "CLOSE_LONG" || intent === "CLOSE_SHORT",
     }),
-    [symbol, side, type, qty, priceStr, sl, tp, reduceOnly],
+    [symbol, marketType, side, intent, type, qty, priceStr, sl, tp, leverage, futures, assetClass, reduceOnly],
   );
 
-  // 守卫预检：输入变化 → debounce 调后端
   useEffect(() => {
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      ordersApi.precheck(payload).then(setPrecheck).catch(() => setPrecheck(null));
+      ordersApi
+        .precheck(payload)
+        .then((r) => {
+          setPrecheck(r);
+          setPrecheckError(null);
+        })
+        .catch((e) => {
+          setPrecheck(null);
+          setPrecheckError(bizErrorMessage(e, "预检失败"));
+        });
     }, 300);
     return () => clearTimeout(debounceRef.current);
   }, [payload]);
@@ -84,85 +136,108 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
   })();
 
   const halted = risk?.state === "HALTED";
-  const buySide = side === "BUY";
+  const opening = intent === "OPEN_LONG" || intent === "OPEN_SHORT";
   const coin = symbol.replace("USDT", "");
 
-  // ── 守卫失败项按服务端 category 分组 (判定权全在后端, 前端仅决定按钮形态与确认强度) ──
   const items = precheck?.items ?? [];
   const physicalFails = items.filter((i) => i.category === "physical" && !i.pass);
   const breakerFails = items.filter((i) => i.category === "breaker" && !i.pass);
   const softFails = items.filter((i) => i.category === "soft" && !i.pass);
-  // 可覆盖项 = 软约束 + 熔断 (物理项永不可覆盖); 覆盖 key 列表提交给后端 override_checks
   const overridableFails = [...softFails, ...breakerFails];
   const overrideKeys = overridableFails.map((i) => i.check);
   const overrideCount = overridableFails.length;
   const hasBreakerOverride = breakerFails.length > 0;
 
   const qtyOk = payload.qty > 0;
-  // 开仓缺止损铁律 (仅买入开仓; 平仓/reduce-only 不要求)
-  const missingSl = buySide && !reduceOnly && !parseFloat(sl);
+  const missingSl = opening && !parseFloat(sl);
+  const leverageOver = futures && leverage > cap;
+  const hedgeBlocked =
+    futures &&
+    ((intent === "OPEN_SHORT" && holdingSide === "LONG") ||
+      (intent === "OPEN_LONG" && holdingSide === "SHORT"));
+  const spotShortBlocked = !futures && (intent === "OPEN_SHORT" || intent === "CLOSE_SHORT");
 
-  // 三类死禁用 (灰禁, 不弹确认): 无权限 / 物理失败 / 开仓缺 SL。
-  // HALTED 开新仓不再灰禁: precheck 的 kill_switch(category=breaker) 落入 breakerFails,
-  // 走与其它熔断项一致的 amber + 强口令覆盖路径 (与后端 allowlist 对齐)。
   const hardBlocked =
-    !canTrade || physicalFails.length > 0 || missingSl;
+    !canTrade || physicalFails.length > 0 || missingSl || leverageOver || hedgeBlocked || spotShortBlocked;
 
-  // 直下 (绿/红, 无二次确认): 后端判 PASS, 或 HALTED 下 reduce-only 平仓
-  const directPass =
-    qtyOk && !hardBlocked && (precheck?.verdict === "PASS" || (halted && reduceOnly));
-  // 可覆盖 (amber, 弹二次确认): 无死禁用触发, 非直下, 但有软/熔断可覆盖项
-  const canOverride =
-    qtyOk && !hardBlocked && !directPass && overrideCount > 0;
-  const actionable = directPass || canOverride;
+  const canOverride = qtyOk && !hardBlocked && precheck?.verdict !== "PASS" && overrideCount > 0;
 
-  // 提交: 直下→直接下单; 可覆盖→先弹确认, 由 ConfirmDialog 的 onConfirm 携带 overrideKeys 下单
+  const intents: OrderIntent[] = futures
+    ? ["OPEN_LONG", "OPEN_SHORT", "CLOSE_LONG", "CLOSE_SHORT"]
+    : ["OPEN_LONG", "CLOSE_LONG"];
+
   const submit = () => {
-    if (busy || submitted) return;
-    if (directPass) {
-      void place([]);
-    } else if (canOverride) {
-      setConfirmOpen(true);
-    }
+    if (busy || submitted || !qtyOk || !canTrade) return;
+    setPlaceError(null);
+    setConfirmOpen(true);
   };
 
   const place = async (overrideChecks: string[]) => {
     if (busy) return;
+    if (hardBlocked && !canOverride) {
+      setPlaceError(missingSl ? "开仓必须填写止损" : precheckError ?? "预检未通过，未提交订单");
+      return;
+    }
     setBusy(true);
     try {
       await ordersApi.place({ ...payload, overrideChecks });
       setSubmitted(true);
       setConfirmOpen(false);
+    } catch (e) {
+      setPlaceError(bizErrorMessage(e, "下单失败"));
     } finally {
       setBusy(false);
     }
   };
 
+  const verdictText = precheckError
+    ? precheckError
+    : precheck
+      ? precheck.verdict
+      : "预检中";
+
   return (
-    <Card title="手动下单" right={<Pill tone="amber">人工干预</Pill>} className="h-fit">
-      {/* 方向 */}
-      <div className="mb-2.5 grid grid-cols-2 gap-1.5">
-        {(
-          [
-            ["BUY", "买入 / 做多", "var(--ap-mint)"],
-            ["SELL", "卖出 / 做空", "var(--ap-rose)"],
-          ] as const
-        ).map(([v, l, c]) => (
-          <button
-            key={v}
-            onClick={() => setSide(v)}
-            className="cursor-pointer rounded-sm border py-[9px] text-center text-xs font-bold"
-            style={{
-              background: side === v ? c : "var(--ap-bg-3)",
-              color: side === v ? "var(--ap-bg-0)" : "var(--ap-fg-3)",
-              borderColor: side === v ? c : "var(--ap-line)",
-            }}
-          >
-            {l}
-          </button>
-        ))}
+    <Card
+      title="手动下单"
+      right={<Pill tone="amber">{marketTypeLabel(marketType)} · 人工干预</Pill>}
+      className="h-fit"
+    >
+      <div className={`mb-2.5 grid gap-1.5 ${futures ? "grid-cols-2" : "grid-cols-2"}`}>
+        {intents.map((v) => {
+          const longish = v === "OPEN_LONG" || v === "CLOSE_SHORT";
+          const blocked =
+            (v === "OPEN_SHORT" && holdingSide === "LONG") ||
+            (v === "OPEN_LONG" && holdingSide === "SHORT");
+          const c = longish ? "var(--ap-mint)" : "var(--ap-rose)";
+          return (
+            <button
+              key={v}
+              disabled={blocked}
+              onClick={() => {
+                setIntent(v);
+                setReduceOnly(v === "CLOSE_LONG" || v === "CLOSE_SHORT");
+              }}
+              className="cursor-pointer rounded-sm border py-[9px] text-center text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
+              style={{
+                background: intent === v ? c : "var(--ap-bg-3)",
+                color: intent === v ? "var(--ap-bg-0)" : "var(--ap-fg-3)",
+                borderColor: intent === v ? c : "var(--ap-line)",
+              }}
+            >
+              {INTENT_LABEL[v]}
+            </button>
+          );
+        })}
       </div>
-      {/* 类型 */}
+      {!futures && (
+        <div className="mb-2.5 text-[10.5px] text-fg-4">现货只做多，卖出仅平掉已有持仓，不提供开空。</div>
+      )}
+      {futures && holdingSide && (
+        <div className="mb-2.5 text-[10.5px] text-amber">
+          当前已持有{holdingSide === "LONG" ? "多头" : "空头"}。本期不允许同一标的、同一市场同时持有多头和空头，因此不能开反向仓。
+        </div>
+      )}
+
       <div className="mb-2.5 inline-flex rounded-sm border border-line bg-bg-3 p-0.5">
         {(
           [
@@ -208,15 +283,34 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
         </div>
       </div>
 
+      {futures && (
+        <div className="mb-2.5 grid grid-cols-2 gap-2">
+          <div>
+            <span className={LBL_CLS}>杠杆（上限 {cap}x）</span>
+            <input
+              value={String(leverage)}
+              onChange={(e) => setLeverage(clampLeverage(Number(e.target.value), assetClass))}
+              className={INPUT_CLS}
+            />
+          </div>
+          <div>
+            <span className={LBL_CLS}>保证金模式</span>
+            <div className="rounded-sm border border-line bg-bg-3 px-2.5 py-2 font-mono text-xs text-fg-1">
+              逐仓 ISOLATED
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mb-2.5 grid grid-cols-2 gap-2">
         <div>
           <span className={LBL_CLS}>止损 SL</span>
           <input
             value={sl}
             onChange={(e) => setSl(e.target.value)}
-            placeholder="必填"
+            placeholder={opening ? "开仓必填" : "可选"}
             className={INPUT_CLS}
-            style={{ borderColor: sl ? undefined : "rgba(255,77,109,.4)" }}
+            style={{ borderColor: opening && !sl ? "rgba(255,77,109,.4)" : undefined }}
           />
         </div>
         <div>
@@ -241,7 +335,6 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
         <span className="text-xs text-fg-2">只减仓 Reduce-Only</span>
       </button>
 
-      {/* 摘要 */}
       <div className="mb-2.5 flex flex-col gap-1 rounded-sm bg-bg-3 px-2.5 py-2 font-mono text-[10.5px]">
         <div className="flex justify-between">
           <span className="text-fg-4">名义价值</span>
@@ -251,6 +344,12 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
           <span className="text-fg-4">占用仓位</span>
           <span className={posPct > 15 ? "text-rose" : "text-fg-1"}>{posPct.toFixed(2)}%</span>
         </div>
+        {futures && (
+          <div className="flex justify-between">
+            <span className="text-fg-4">预估保证金</span>
+            <span className="text-fg-1">${fmt(notional / Math.max(leverage, 1))}</span>
+          </div>
+        )}
         {rr !== null && (
           <div className="flex justify-between">
             <span className="text-fg-4">盈亏比</span>
@@ -259,7 +358,6 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
         )}
       </div>
 
-      {/* 守卫预检（后端返回逐项） */}
       <div className="mb-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-micro font-semibold tracking-[.06em] text-fg-3">
           <Shield size={11} /> 守卫预检 · 人工单同样受硬风控约束
@@ -289,83 +387,53 @@ export function OrderTicket({ symbol, price }: { symbol: string; price: number }
               </div>
             );
           })}
-          {!precheck && (
+          {!precheck && !precheckError && (
             <div className="font-mono text-[10.5px] text-fg-4">预检中…</div>
           )}
+          {precheckError && <div className="text-[10.5px] text-rose">{precheckError}</div>}
         </div>
       </div>
 
+      {placeError && <div className="mb-2 text-xs text-rose">{placeError}</div>}
+
       <button
         onClick={submit}
-        disabled={!actionable || busy || submitted}
+        disabled={!qtyOk || busy || submitted || !canTrade}
         className="w-full cursor-pointer rounded-[9px] border-none py-[11px] text-sm font-bold disabled:cursor-not-allowed"
         style={{
-          background: submitted
-            ? "var(--ap-bg-4)"
-            : canOverride
-              ? "var(--ap-amber)"
-              : directPass
-                ? buySide
-                  ? "var(--ap-mint)"
-                  : "var(--ap-rose)"
-                : "var(--ap-bg-4)",
-          color: submitted
-            ? "var(--ap-mint)"
-            : actionable
-              ? "var(--ap-bg-0)"
-              : "var(--ap-fg-4)",
+          background: submitted ? "var(--ap-bg-4)" : "var(--ap-mint)",
+          color: submitted ? "var(--ap-mint)" : "var(--ap-bg-0)",
         }}
       >
-        {submitted
-          ? "已提交"
-          : busy
-            ? "提交中…"
-            : !canTrade
-              ? "无手动下单权限"
-              : physicalFails.length > 0
-                ? "余额不足 / 无持仓，无法下单"
-                : missingSl
-                  ? "请先填止损"
-                  : canOverride
-                    ? `强行下单（覆盖 ${overrideCount} 项）`
-                    : directPass
-                      ? `${buySide ? "买入" : "卖出"} ${coin}`
-                      : "守卫未通过"}
+        {submitted ? "已提交" : busy ? "提交中…" : !canTrade ? "无手动下单权限" : `提交 ${INTENT_LABEL[intent]} ${coin}`}
       </button>
 
-      {/* 覆盖守卫二次确认: 含熔断项走强口令 OVERRIDE, 纯软约束普通确认 */}
       <ConfirmDialog
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
-        onConfirm={() => void place(overrideKeys)}
+        onConfirm={() => void place(canOverride ? overrideKeys : [])}
         busy={busy}
-        requireText={hasBreakerOverride ? "OVERRIDE" : undefined}
-        confirmLabel="确认强行下单"
-        title="强行下单 · 覆盖守卫拦截"
+        requireText={hasBreakerOverride && canOverride ? "OVERRIDE" : undefined}
+        confirmDisabled={hardBlocked && !canOverride}
+        confirmLabel={hardBlocked && !canOverride ? "预检未通过" : "确认下单"}
+        title="手动下单确认"
         body={
-          <div className="flex flex-col gap-3">
-            {hasBreakerOverride && (
-              <div className="font-semibold text-rose">
-                你正在覆盖 {overrideCount} 项熔断/风控，此操作将被记录审计。
-              </div>
+          <div className="flex flex-col gap-2 text-sm">
+            <div>方向：<b className="text-fg-1">{INTENT_LABEL[payload.intent]}</b> · {marketTypeLabel(marketType)}</div>
+            <div>数量：<b className="font-mono text-fg-1">{payload.qty}</b></div>
+            <div>名义金额：<b className="font-mono text-fg-1">${fmt(notional)}</b></div>
+            <div>止损：<b className="font-mono text-fg-1">{payload.sl ?? "—"}</b></div>
+            <div>止盈：<b className="font-mono text-fg-1">{payload.tp ?? "—"}</b></div>
+            {futures && <div>杠杆 / 保证金：<b className="font-mono text-fg-1">{payload.leverage}x · ISOLATED</b></div>}
+            <div>预检结论：<b className={precheck?.verdict === "PASS" ? "text-mint" : "text-rose"}>{verdictText}</b></div>
+            {halted && <div className="text-amber">当前处于熔断/暂停，开仓可能被拒绝。</div>}
+            {hardBlocked && !canOverride && (
+              <div className="text-rose">预检未通过。确认后仍不会绕过物理风控；取消则不下单。</div>
             )}
-            <div className="text-fg-2">
-              确认后将<span className="font-semibold text-rose">绕过以下守卫拦截</span>直接下单：
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {overridableFails.map((it) => {
-                const g = guardDisplay(it);
-                return (
-                  <li key={it.check} className="flex items-center justify-between gap-3">
-                    <span className="text-fg-1">{g.label}</span>
-                    <span className="font-mono text-xs text-rose">{g.text}</span>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="text-xs text-rose">
-              绕过硬风控属高危操作，请确认已知晓并自行承担风险。
-            </div>
+            {canOverride && (
+              <div className="text-amber">存在可覆盖项 {overrideCount} 个，确认后将携带 override_checks 提交。</div>
+            )}
+            {placeError && <div className="text-rose">{placeError}</div>}
           </div>
         }
       />

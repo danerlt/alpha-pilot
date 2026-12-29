@@ -22,15 +22,28 @@ import {
   useEvents,
   usePerformanceSummary,
   usePositions,
+  useKillSwitch,
+  useRiskLimits,
 } from "@/api/queries";
+import { useConnectionState } from "@/hooks/useConnectionState";
+import { formatDayLossPct, formatLimitPct } from "@/lib/limits";
+import { commandsApi } from "@/api/services";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { bizErrorMessage } from "@/lib/bizErrors";
+import { useQueryClient } from "@tanstack/react-query";
+import { qk } from "@/api/queryClient";
 import type { Decision } from "@/api/types";
 import { fmt, fmtPct, fmtSigned } from "@/lib/format";
 
 const RANGES = ["1D", "1W", "1M", "3M", "ALL"] as const;
 
 export default function Dashboard() {
-  const { risk, account, setScene } = useApp();
+  const { risk, account } = useApp();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: limits } = useRiskLimits();
+  const { data: engine } = useKillSwitch();
+  const conn = useConnectionState();
   const { data: decisions = [] } = useDecisions();
   const { data: positions = [] } = usePositions();
   const { data: events = [] } = useEvents();
@@ -38,6 +51,9 @@ export default function Dashboard() {
   const { data: perf } = usePerformanceSummary();
   const [range, setRange] = useState<(typeof RANGES)[number]>("1M");
   const [ackHalt, setAckHalt] = useState(false);
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
   const variant = getVariant();
 
   const halted = risk?.state === "HALTED";
@@ -69,7 +85,7 @@ export default function Dashboard() {
         <HaltBanner
           risk={risk}
           onAck={() => setAckHalt(true)}
-          onResolve={() => setScene("ok")}
+          onResolve={() => setResumeOpen(true)}
         />
       )}
       <div className="grid gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_360px]">
@@ -77,7 +93,7 @@ export default function Dashboard() {
         <div className="flex min-w-0 flex-col gap-5">
           {/* AI hero */}
           {heroDecision && (
-            <StreamingDecision d={heroDecision} variant={variant} />
+            <StreamingDecision d={heroDecision} variant={variant} paused={engine?.state === "paused"} />
           )}
 
           {/* 权益卡 */}
@@ -160,7 +176,12 @@ export default function Dashboard() {
                 <Stat label="Sharpe" value={perf.sharpe.toFixed(2)} sub="risk-adjusted" />
               </Card>
               <Card dense>
-                <Stat label="最大回撤" value={fmtPct(perf.maxDD)} sub="阈值 −8%" tone="neg" />
+                <Stat
+                  label="最大回撤"
+                  value={fmtPct(perf.maxDD)}
+                  sub={limits ? `日亏熔断 −${formatLimitPct(limits.maxDailyLossPct)}` : "阈值取自风控接口"}
+                  tone="neg"
+                />
               </Card>
               <Card dense>
                 <Stat label="平均持仓时长" value={perf.avgHold} sub="已平仓口径" />
@@ -197,7 +218,7 @@ export default function Dashboard() {
         {/* 右列：事件流 */}
         <Card
           title="事件流 · 实时"
-          right={<Pill tone="mint">LIVE</Pill>}
+          right={<Pill tone={conn === "connected" ? "mint" : "amber"}>{conn === "connected" ? "LIVE" : "断线"}</Pill>}
           className="h-fit min-[1180px]:sticky min-[1180px]:top-0"
         >
           <div className="flex max-h-[780px] flex-col overflow-auto">
@@ -211,7 +232,7 @@ export default function Dashboard() {
                     熔断触发 · 新开仓已暂停
                   </div>
                   <div className="mt-0.5 font-mono text-micro text-fg-4">
-                    {risk ? `日损 ${fmtPct(risk.dayLossPct)}` : ""}
+                    {risk ? `日损 ${formatDayLossPct(risk.dayLossPct)}` : ""}
                   </div>
                 </div>
               </div>
@@ -222,6 +243,34 @@ export default function Dashboard() {
           </div>
         </Card>
       </div>
+      <ConfirmDialog
+        open={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        onConfirm={async () => {
+          setResumeBusy(true);
+          setResumeError(null);
+          try {
+            await commandsApi.resume("manual_resume");
+            setResumeOpen(false);
+            await queryClient.invalidateQueries({ queryKey: qk.killSwitch });
+            await queryClient.invalidateQueries({ queryKey: qk.risk });
+          } catch (e) {
+            setResumeError(bizErrorMessage(e, "恢复失败"));
+          } finally {
+            setResumeBusy(false);
+          }
+        }}
+        busy={resumeBusy}
+        title="人工恢复引擎"
+        confirmLabel="确认恢复"
+        requireText="RESUME"
+        body={
+          <>
+            急停或熔断后只允许人工恢复，确认后才会重新开放自动交易。
+            {resumeError && <div className="mt-2 text-rose">{resumeError}</div>}
+          </>
+        }
+      />
     </PageShell>
   );
 }

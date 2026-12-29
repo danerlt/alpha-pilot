@@ -1,0 +1,60 @@
+/** 市场类型 / 标的类别 / 杠杆上限 —— 与方案 v0.3 契约及 2026-12-29 开工确认对齐。 */
+
+export type MarketType = "SPOT" | "USDM_PERP" | "USDM_DELIVERY";
+export type AssetClass = "CRYPTO" | "US_STOCK_TOKEN" | "HK_STOCK_TOKEN";
+export type PositionSide = "LONG" | "SHORT";
+export type OrderIntent = "OPEN_LONG" | "CLOSE_LONG" | "OPEN_SHORT" | "CLOSE_SHORT" | "REDUCE";
+export type MarginMode = "ISOLATED" | "CROSS";
+export type CloseState = "pending_close" | null;
+export type CloseReason = "SUSPENSION" | "SPLIT" | "DELIST" | null;
+
+export const MARKET_TYPES: MarketType[] = ["SPOT", "USDM_PERP", "USDM_DELIVERY"];
+
+export function asMarketType(v: string | null | undefined): MarketType {
+  return MARKET_TYPES.includes(v as MarketType) ? (v as MarketType) : "SPOT";
+}
+
+export function asAssetClass(v: string | null | undefined): AssetClass | null {
+  if (v === "CRYPTO" || v === "US_STOCK_TOKEN" || v === "HK_STOCK_TOKEN") return v;
+  return null;
+}
+
+export function asPositionSide(v: string | null | undefined): PositionSide {
+  return v === "SHORT" ? "SHORT" : "LONG";
+}
+
+export function isFutures(marketType: MarketType): boolean {
+  return marketType !== "SPOT";
+}
+
+export function marketTypeLabel(marketType: MarketType): string {
+  if (marketType === "USDM_PERP") return "永续";
+  if (marketType === "USDM_DELIVERY") return "交割";
+  return "现货";
+}
+
+export function assetClassLabel(assetClass: AssetClass | null | undefined): string {
+  if (assetClass === "US_STOCK_TOKEN") return "美股代币";
+  if (assetClass === "HK_STOCK_TOKEN") return "港股代币";
+  if (assetClass === "CRYPTO") return "加密货币";
+  return "未标注";
+}
+
+/** 加密货币合约上限 5x / 默认 3x；美股、港股代币合约上限 3x / 默认 2x。 */
+export function leverageCap(assetClass: AssetClass | null | undefined): number {
+  return assetClass === "US_STOCK_TOKEN" || assetClass === "HK_STOCK_TOKEN" ? 3 : 5;
+}
+
+export function defaultLeverage(assetClass: AssetClass | null | undefined): number {
+  return assetClass === "US_STOCK_TOKEN" || assetClass === "HK_STOCK_TOKEN" ? 2 : 3;
+}
+
+export function clampLeverage(value: number, assetClass: AssetClass | null | undefined): number {
+  const cap = leverageCap(assetClass);
+  if (!Number.isFinite(value) || value < 1) return 1;
+  return Math.min(cap, Math.floor(value));
+}
+
+export function symbolKey(symbol: string, marketType: MarketType): string {
+  return `${symbol}::${marketType}`;
+}
