@@ -88,6 +88,21 @@ def test_emergency_stop_requires_cancel_flag(client):
         assert KillSwitchService(s).is_paused() is False
 
 
+@pytest.mark.parametrize("bad", ["true", "false", 1, 0, None])
+def test_emergency_stop_rejects_non_bool_cancel_flag(client, bad):
+    cli, engine, adapter = client
+    payload = {"confirmation": "EMERGENCY STOP", "reason": "x", "cancel_open_orders": bad}
+    r = cli.post("/api/commands/emergency-stop", json=payload)
+    assert r.status_code == 200
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "400002"
+    from src.services.risk.kill_switch import KillSwitchService
+    with Session(engine) as s:
+        assert KillSwitchService(s).is_paused() is False
+    assert adapter.cancelled == []
+    assert adapter.submit_calls == []
+
+
 def test_emergency_stop_pauses_then_returns_task(client):
     cli, engine, _ = client
     r = cli.post("/api/commands/emergency-stop", json={

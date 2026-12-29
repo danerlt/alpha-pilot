@@ -60,26 +60,17 @@ def evaluate_scope(
         ).scalars().first()
 
     if cfg is None:
-        # 兼容历史: 仅有 SPOT 行且请求 SPOT 时按 symbol 回退
         from sqlalchemy import select
         cfg = session.execute(select(SymbolConfig).where(SymbolConfig.symbol == symbol)).scalars().first()
-        if cfg is None:
-            # 无配置行时保持既有现货闭环可运行 (PIPELINE_SYMBOLS 兜底); 显式范围外请求仍拒绝
-            if mt == MarketType.SPOT.value:
-                return ScopeDecision(True, "0", "legacy_spot_without_config")
-            return ScopeDecision(False, ErrorCode.SYMBOL_META_MISSING.code, "标的类别/市场类型缺失或未启用")
-        if (cfg.market_type or MarketType.SPOT.value) != mt:
-            return ScopeDecision(False, ErrorCode.SYMBOL_META_MISSING.code, "标的类别/市场类型缺失或未启用")
+        if cfg is None or (cfg.market_type or MarketType.SPOT.value) != mt:
+            if opening:
+                return ScopeDecision(False, ErrorCode.SYMBOL_META_MISSING.code, "标的类别/市场类型缺失或未启用")
+            return ScopeDecision(True, "0", "close allowed without symbol config", cfg)
 
     if cfg.asset_class not in ALLOWED_ASSET_CLASSES:
         if opening:
-            # 历史行迁移后会回填 CRYPTO; 测试夹具若未填类别, 现货开仓仍按 CRYPTO 兼容
-            if cfg.asset_class is None and mt == MarketType.SPOT.value:
-                pass
-            else:
-                return ScopeDecision(False, ErrorCode.SYMBOL_META_MISSING.code, "未标注类别的标的不能启用交易", cfg)
-        else:
-            return ScopeDecision(True, "0", "close allowed without asset_class", cfg)
+            return ScopeDecision(False, ErrorCode.SYMBOL_META_MISSING.code, "未标注类别的标的不能启用交易", cfg)
+        return ScopeDecision(True, "0", "close allowed without asset_class", cfg)
 
     if cfg.market_type not in ALLOWED_MARKET_TYPES:
         return ScopeDecision(False, ErrorCode.OUT_OF_SCOPE.code, "不在第一阶段交易范围", cfg)

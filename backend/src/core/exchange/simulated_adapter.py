@@ -30,8 +30,13 @@ class SimulatedAdapter(ExchangeAdapter):
         funding_rate: float = 0.0001,
         futures_wallet: float = 10_000.0,
         spot_balance: float = 10_000.0,
-        leverage_cap: float = 20.0,
+        leverage_cap: float | None = 20.0,
         tradable: dict[tuple[str, str], bool] | None = None,
+        filters_unavailable: bool = False,
+        funding_unavailable: bool = False,
+        fail_set_margin: bool = False,
+        fail_set_leverage: bool = False,
+        funding_income: list | None = None,
     ):
         self._trading_mode = trading_mode
         self.prices = prices or {"BTCUSDT": 50_000.0, "ETHUSDT": 3_000.0}
@@ -49,6 +54,11 @@ class SimulatedAdapter(ExchangeAdapter):
         self.submit_calls: list[OrderRequest] = []
         self.fail_next_submit = False
         self.fail_close_symbols: set[str] = set()
+        self.filters_unavailable = filters_unavailable
+        self.funding_unavailable = funding_unavailable
+        self.fail_set_margin = fail_set_margin
+        self.fail_set_leverage = fail_set_leverage
+        self._funding_income = funding_income or []
 
     @property
     def trading_mode(self) -> Literal["testnet", "mainnet"]:
@@ -70,6 +80,8 @@ class SimulatedAdapter(ExchangeAdapter):
         return Ticker24h(symbol=symbol, last_price=px, price_change_pct=0.0, high_24h=px, low_24h=px, volume_24h=1.0, quote_volume_24h=px)
 
     def get_futures_metrics(self, symbol: str) -> FuturesMetrics | None:
+        if self.funding_unavailable:
+            return None
         px = self._price(symbol)
         return FuturesMetrics(symbol=symbol, mark_price=px, index_price=px, funding_rate=self.funding_rate, next_funding_time=datetime.now(timezone.utc), open_interest=1000.0)
 
@@ -136,6 +148,8 @@ class SimulatedAdapter(ExchangeAdapter):
         return self._spot_balance if asset == "USDT" else 0.0
 
     def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT") -> ExchangeFilters | None:
+        if self.filters_unavailable:
+            return None
         cached = self.filters.get((symbol, market_type))
         if cached is not None:
             return cached
@@ -149,16 +163,20 @@ class SimulatedAdapter(ExchangeAdapter):
         return FuturesWallet(wallet_usdt=self._futures_wallet, available_usdt=self._futures_wallet, margin_used=0.0, unrealized_pnl=0.0)
 
     def set_leverage(self, symbol: str, leverage: int) -> None:
+        if self.fail_set_leverage:
+            raise RuntimeError("simulated set_leverage failure")
         self.leverage_set[symbol] = leverage
 
     def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        if self.fail_set_margin:
+            raise RuntimeError("simulated set_margin_mode failure")
         self.margin_mode_set[symbol] = margin_mode
 
     def get_leverage_bracket_cap(self, symbol: str) -> float | None:
         return self.leverage_cap
 
     def get_funding_income(self, symbol: str | None = None) -> list[FundingIncome]:
-        return []
+        return list(self._funding_income)
 
     def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
         return [o for o in self.orders.values() if o.status in {"NEW", "PARTIALLY_FILLED"}]

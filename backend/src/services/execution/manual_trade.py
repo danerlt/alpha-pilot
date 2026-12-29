@@ -54,6 +54,7 @@ NON_OVERRIDABLE = {
     "balance", "position_exists", "close_quantity", "duplicate_position",
     "asset_scope", "symbol_status", "spot_short", "exchange_filters",
     "leverage_cap", "margin_mode", "liq_vs_sl", "funding_rate",
+    "futures_margin", "futures_exposure",
 }
 OVERRIDABLE_BREAKER = {"kill_switch", "daily_loss", "consecutive_losses"}
 OVERRIDABLE_SOFT = {
@@ -152,7 +153,7 @@ class ManualTradeService:
 
         filt = SymbolFilterService(self._session, self._adapter).validate(
             symbol=body.symbol, market_type=market_type, quantity=body.qty,
-            price=body.price, adjust=False,
+            price=body.price, adjust=False, required=not is_close,
         )
         checks.append(GuardCheckResult("exchange_filters", filt.ok, filt.reason if not filt.ok else "filters_ok"))
 
@@ -190,6 +191,7 @@ class ManualTradeService:
                     remain = float(position.quantity) - body.qty
                     remain_check = SymbolFilterService(self._session, self._adapter).validate(
                         symbol=body.symbol, market_type=market_type, quantity=remain, price=entry_price,
+                        required=False,
                     )
                     if not remain_check.ok:
                         checks.append(GuardCheckResult("close_quantity", False, "剩余数量低于最小交易规则, 只能全部平仓"))
@@ -227,12 +229,7 @@ class ManualTradeService:
                     "balance", False,
                     f"insufficient_balance:need={notional:.2f} available={available:.2f}",
                 ))
-            if is_futures(market_type):
-                metrics = self._adapter.get_futures_metrics(body.symbol)
-                rate = metrics.funding_rate if metrics else None
-                threshold = float(getattr(profile, "funding_rate_open_block", 0.001) or 0.001) if profile else 0.001
-                if rate is not None and abs(float(rate)) >= threshold:
-                    checks.append(GuardCheckResult("funding_rate", False, f"资金费率绝对值 {rate} 达到阈值 {threshold}, 限制开新仓"))
+            # 资金费率 / 杠杆档位 / 保证金敞口由 ExecutionGuard 统一裁决, 避免手动路径漏检
 
         if proposal is not None:
             guard = self._build_guard(account_id=account_id)
@@ -482,7 +479,7 @@ class ManualTradeService:
         profile = risk_profile_crud.find_active(self._session, account_id=account_id)
         if profile is None:
             raise ServiceException(f"no active risk_profile for account_id={account_id}")
-        return ExecutionGuard(self._session, risk_profile=profile)
+        return ExecutionGuard(self._session, risk_profile=profile, adapter=self._adapter)
 
     def _find_open_position(
         self, *, trading_mode: str, symbol: str, account_id: int,

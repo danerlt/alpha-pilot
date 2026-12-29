@@ -96,6 +96,9 @@ class _PipelineAdapter(ExchangeAdapter):
     def get_order(self, s, oid): raise NotImplementedError
     def cancel_order(self, s, oid): raise NotImplementedError
     def get_balance(self, asset): return 10_000.0 if asset == "USDT" else 0.0
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT"):
+        from src.core.exchange.types import ExchangeFilters
+        return ExchangeFilters(symbol=symbol, market_type=market_type, step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5.0)
 
 
 def _seed_template(session):
@@ -139,6 +142,12 @@ def test_e2e_full_pipeline_writes_chain_and_outbox(pg_url, redis_url):
 
     with Session(engine) as session:
         _seed_template(session)
+        from src.models.symbol_config import SymbolConfig
+        session.add(SymbolConfig(
+            symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol="BTCUSDT",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+        ))
         session.commit()
 
         profile = _seed_risk_profile()

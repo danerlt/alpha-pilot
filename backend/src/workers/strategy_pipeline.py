@@ -436,7 +436,7 @@ def run_strategy_pipeline_once(
         factor_computer=FactorComputer(db),
         regime_classifier=RegimeClassifier(),
         router=StrategyRouter(db, ai_trader=ait),
-        guard=ExecutionGuard(db, risk_profile=risk_profile, outbox=outbox),
+        guard=ExecutionGuard(db, risk_profile=risk_profile, outbox=outbox, adapter=adapter),
         executor=OrderExecutor(db, adapter, outbox=outbox),
         adapter=adapter,
         outbox=outbox,

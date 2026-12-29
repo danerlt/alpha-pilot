@@ -7,13 +7,15 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.common.enums import CorporateAction, PositionStatus, SymbolStatus
+from src.common.enums import CorporateAction, OrderStatus, PositionStatus, SymbolStatus
 from src.core.exchange.adapter import ExchangeAdapter
 from src.models.audit_log import AuditLog
+from src.models.order import Order
 from src.models.position import Position
 from src.models.risk_event import RiskEvent
 from src.models.symbol_config import SymbolConfig
 from src.services.events.outbox import OutboxWriter
+from src.services.execution.order_cancel import OrderCancelService
 from src.services.execution.order_executor import OrderExecutor
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,7 @@ class CorporateActionService:
                 Position.status == PositionStatus.OPEN.value,
             )
         ).scalars().all()
+        cancel_results = self._cancel_open_orders(cfg, trading_mode=trading_mode, account_id=account_id)
         executor = OrderExecutor(self._session, self._adapter, outbox=self._outbox)
         results = []
         for pos in positions:
@@ -102,10 +105,38 @@ class CorporateActionService:
             account_id=account_id, user_id=None,
             action="corporate_action_auto_close", resource_type="symbol_config",
             resource_id=str(cfg.id),
-            after_json={"symbol": cfg.symbol, "market_type": cfg.market_type, "reason": reason, "results": results},
+            after_json={
+                "symbol": cfg.symbol, "market_type": cfg.market_type, "reason": reason,
+                "results": results, "cancel_orders": cancel_results,
+            },
         ))
         self._session.flush()
-        return {"symbol": cfg.symbol, "reason": reason, "results": results}
+        return {"symbol": cfg.symbol, "reason": reason, "results": results, "cancel_orders": cancel_results}
+
+    def _cancel_open_orders(self, cfg: SymbolConfig, *, trading_mode: str, account_id: int) -> dict:
+        orders = self._session.execute(
+            select(Order).where(
+                Order.account_id == account_id,
+                Order.trading_mode == trading_mode,
+                Order.symbol == cfg.symbol,
+                Order.market_type == (cfg.market_type or "SPOT"),
+                Order.status.in_([OrderStatus.PENDING.value, OrderStatus.PARTIALLY_FILLED.value]),
+            )
+        ).scalars().all()
+        ok: list[dict] = []
+        failed: list[dict] = []
+        svc = OrderCancelService(self._session, self._adapter)
+        for order in orders:
+            try:
+                out = svc.cancel(
+                    order_id=order.id, trading_mode=trading_mode, operator_user_id=0,
+                    confirmation="CANCEL ORDER", reason=f"corporate_action:{cfg.corporate_action or cfg.status}",
+                    account_id=account_id,
+                )
+                ok.append(out)
+            except Exception as exc:
+                failed.append({"order_id": order.id, "reason": str(exc)})
+        return {"ok": ok, "failed": failed}
 
     def _alert(self, account_id: int, trading_mode: str, pos: Position, description: str) -> None:
         self._session.add(RiskEvent(

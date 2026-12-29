@@ -94,11 +94,13 @@ class SymbolFilterService:
         quantity: float,
         price: float | None,
         adjust: bool = False,
+        required: bool = True,
     ) -> FilterCheckResult:
         filters = self.sync_filters(symbol, market_type)
         if filters is None:
-            # 无过滤器时不阻断历史现货路径, 仅在明确拉到规则后校验
-            return FilterCheckResult(True, "filters_unavailable_skip", quantity, price, None)
+            if required:
+                return FilterCheckResult(False, "无法获取交易规则, 拒绝开仓", quantity, price, None)
+            return FilterCheckResult(True, "filters_unavailable_close_allowed", quantity, price, None)
 
         qty = quantity
         px = price

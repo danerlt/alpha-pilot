@@ -85,11 +85,10 @@ def list_orders(
         from src.common.response.response_code import ErrorCode
         raise BusinessRuleException("非法 market_type", ErrorCode.VALIDATION_ERROR)
 
-    rows = order_crud.find_latest(db, trading_mode=_trading_mode(), limit=limit)
-    if market_type:
-        rows = [o for o in rows if (o.market_type or "SPOT") == market_type]
-    if symbol:
-        rows = [o for o in rows if o.symbol == symbol]
+    rows = order_crud.find_latest(
+        db, trading_mode=_trading_mode(), limit=limit,
+        market_type=market_type, symbol=symbol,
+    )
     return [
         {
             "id": o.id, "symbol": o.symbol, "side": o.side,

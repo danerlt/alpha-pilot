@@ -34,3 +34,5 @@ class Order(Base):
     reduce_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     intent: Mapped[str | None] = mapped_column(String(20), nullable=True)
     leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    stop_loss: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    take_profit: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)

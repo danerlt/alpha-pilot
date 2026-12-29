@@ -179,8 +179,6 @@ class OrderExecutor:
         reduce_only: bool = False,
     ) -> tuple[Order, Position | None] | None:
         market_type = proposal.market_type or MarketType.SPOT.value
-        if is_futures(market_type):
-            self._prepare_futures(proposal)
 
         request = OrderRequest(
             symbol=proposal.symbol,
@@ -214,9 +212,27 @@ class OrderExecutor:
             reduce_only=reduce_only,
             intent=intent,
             leverage=proposal.leverage if is_futures(market_type) else None,
+            stop_loss=proposal.stop_loss,
+            take_profit=proposal.take_profit,
         )
         self._session.add(order_row)
         self._session.flush()
+
+        if is_futures(market_type):
+            try:
+                self._prepare_futures(proposal)
+            except Exception as e:
+                order_row.status = OrderStatus.FAILED.value
+                order_row.error_message = f"futures_setup_failed:{e}"[:500]
+                self._session.flush()
+                self._publish_outbox(
+                    aggregate_id=order_row.id, account_id=account_id,
+                    trading_mode=trading_mode, trace_id=trace_id,
+                    event=OrderFailed(order_id=order_row.id, reason=str(e)[:200]),
+                    aggregate_type="order",
+                )
+                logger.error("futures setup failed for trace_id=%s: %s", trace_id, e)
+                return None
 
         try:
             result = self._adapter.submit_order(request)
@@ -247,6 +263,9 @@ class OrderExecutor:
         position = None
         filled_qty = float(order_row.filled_quantity or 0)
         if filled_qty > 0:
+            if proposal.stop_loss is None or float(proposal.stop_loss) <= 0:
+                logger.error("filled open without valid stop_loss, skip position upsert trace_id=%s", trace_id)
+                return order_row, None
             position = self._upsert_open_position(
                 order_row=order_row, proposal=proposal, filled_qty=filled_qty,
                 fill_price=float(order_row.avg_fill_price or current_price),
@@ -374,21 +393,33 @@ class OrderExecutor:
                 logger.exception("reconcile get_order failed order_id=%s", order_row.id)
                 continue
             prev_filled = float(order_row.filled_quantity or 0)
-            self._apply_exchange_result(order_row, result, current_price=float(order_row.avg_fill_price or order_row.price or 0) or 1.0)
+            fill_price = float(order_row.avg_fill_price or order_row.price or 0)
+            self._apply_exchange_result(order_row, result, current_price=fill_price or 0.0)
             new_filled = float(order_row.filled_quantity or 0)
             delta = new_filled - prev_filled
             if delta > 0 and order_row.intent in {"OPEN_LONG", "OPEN_SHORT", None} and order_row.side in {"BUY", "SELL"}:
                 if order_row.intent in {None, "OPEN_LONG", "OPEN_SHORT"} and not order_row.reduce_only:
+                    sl = float(order_row.stop_loss) if order_row.stop_loss is not None else None
+                    if sl is None or sl <= 0:
+                        logger.error("reconcile fill missing stop_loss, skip position upsert order_id=%s", order_row.id)
+                        updated += 1
+                        continue
+                    if fill_price <= 0:
+                        logger.error("reconcile fill missing price, skip position upsert order_id=%s", order_row.id)
+                        updated += 1
+                        continue
                     proposal = DecisionProposal(
                         account_id=account_id, symbol=order_row.symbol, timeframe="reconcile",
                         action="OPEN_LONG" if (order_row.position_side or "LONG") == "LONG" else "OPEN_SHORT",
                         confidence=1.0, strategy_mode="manual", source="manual",
-                        stop_loss=1.0, market_type=order_row.market_type, asset_class=order_row.asset_class,
+                        stop_loss=sl,
+                        take_profit=float(order_row.take_profit) if order_row.take_profit is not None else None,
+                        market_type=order_row.market_type, asset_class=order_row.asset_class,
                         leverage=float(order_row.leverage) if order_row.leverage else None,
                     )
                     self._upsert_open_position(
                         order_row=order_row, proposal=proposal, filled_qty=new_filled,
-                        fill_price=float(order_row.avg_fill_price or 0) or 1.0,
+                        fill_price=fill_price,
                         account_id=account_id, trading_mode=trading_mode,
                         decision_id=order_row.ai_decision_id,
                         position_side=order_row.position_side or "LONG",
@@ -402,12 +433,15 @@ class OrderExecutor:
         margin_mode = proposal.margin_mode or "ISOLATED"
         try:
             self._adapter.set_margin_mode(proposal.symbol, margin_mode)
-        except Exception:
-            logger.warning("set_margin_mode failed for %s (continue)", proposal.symbol, exc_info=True)
+        except Exception as e:
+            if "No need to change margin type" in str(e) or "-4046" in str(e):
+                pass
+            else:
+                raise RuntimeError(f"set_margin_mode failed: {e}") from e
         try:
             self._adapter.set_leverage(proposal.symbol, leverage)
-        except Exception:
-            logger.warning("set_leverage failed for %s (continue)", proposal.symbol, exc_info=True)
+        except Exception as e:
+            raise RuntimeError(f"set_leverage failed: {e}") from e
 
     def _apply_exchange_result(self, order_row: Order, result: OrderResult, *, current_price: float) -> None:
         order_row.binance_order_id = result.exchange_order_id
@@ -476,7 +510,7 @@ class OrderExecutor:
                 side=position_side,
                 quantity=filled_qty,
                 entry_price=fill_price,
-                stop_loss=proposal.stop_loss or fill_price,
+                stop_loss=float(proposal.stop_loss),
                 take_profit=proposal.take_profit,
                 current_price=fill_price,
                 opened_at=datetime.now(tz=timezone.utc),

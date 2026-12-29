@@ -255,7 +255,11 @@ def test_ai_cannot_update_hard_limits(session):
 
 
 def test_funding_recorded_and_in_daily_pnl(session):
-    adapter = SimulatedAdapter(fill_mode="FILLED", funding_rate=0.0002)
+    from src.core.exchange.types import FundingIncome
+    adapter = SimulatedAdapter(
+        fill_mode="FILLED", funding_rate=0.0002,
+        funding_income=[FundingIncome(symbol="BTCUSDT", rate=0.0002, payment_usdt=-0.2, funding_time=datetime.now(tz=timezone.utc))],
+    )
     ManualTradeService(session, adapter).place_order(
         body=ManualOrderCreate(
             symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_000, tp=52_000,
@@ -313,3 +317,142 @@ def test_offhours_open_not_rejected_for_closed_session(session):
     )
     notes = " ".join(c.note for c in out.checks)
     assert "休市" not in notes
+
+
+def test_reconcile_limit_fill_keeps_original_stop_loss(session):
+    adapter = SimulatedAdapter(fill_mode="NEW")
+    executor = OrderExecutor(session, adapter)
+    order, position = executor.open_long(
+        proposal=_proposal(stop_loss=49_000.0, take_profit=52_000.0),
+        decision_id=11, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    assert position is None
+    assert float(order.stop_loss) == 49_000.0
+    adapter.fill_order(order.binance_order_id)
+    executor.reconcile_open_orders(trading_mode="testnet")
+    session.commit()
+    pos = session.execute(select(Position).where(Position.status == PositionStatus.OPEN.value)).scalars().first()
+    assert pos is not None
+    assert float(pos.stop_loss) == 49_000.0
+    assert float(pos.take_profit) == 52_000.0
+
+
+def test_ai_guard_rejects_missing_or_extreme_funding(session):
+    from src.services.execution.execution_guard import ExecutionGuard
+    profile = session.execute(select(RiskProfile)).scalars().first()
+    adapter = SimulatedAdapter(funding_unavailable=True)
+    guard = ExecutionGuard(session, risk_profile=profile, adapter=adapter)
+    proposal = _proposal(entry_type="MARKET", market_type="USDM_PERP", leverage=3, margin_mode="ISOLATED", action="OPEN_LONG")
+    results = guard.evaluate(
+        proposal=proposal, trading_mode="testnet", current_price=50_000,
+        regime="trending_up", available_usdt=10_000, daily_pnl=0, daily_pnl_pct=0, atr=200,
+    )
+    funding = next(r for r in results if r.check == "funding_rate")
+    assert funding.passed is False
+
+    adapter2 = SimulatedAdapter(funding_rate=0.002)
+    guard2 = ExecutionGuard(session, risk_profile=profile, adapter=adapter2)
+    results2 = guard2.evaluate(
+        proposal=proposal, trading_mode="testnet", current_price=50_000,
+        regime="trending_up", available_usdt=10_000, daily_pnl=0, daily_pnl_pct=0, atr=200,
+    )
+    funding2 = next(r for r in results2 if r.check == "funding_rate")
+    assert funding2.passed is False
+
+
+def test_leverage_bracket_required_and_applied(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", leverage_cap=None)
+    body = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_000, tp=52_000,
+        market_type="USDM_PERP", intent="OPEN_LONG", leverage=3, client_order_id="lev-miss",
+    )
+    with pytest.raises(RiskRejectedException):
+        ManualTradeService(session, adapter).place_order(body=body, trading_mode="testnet", operator_user_id=1)
+
+    adapter2 = SimulatedAdapter(fill_mode="FILLED", leverage_cap=2)
+    body2 = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_000, tp=52_000,
+        market_type="USDM_PERP", intent="OPEN_LONG", leverage=3, client_order_id="lev-cap",
+    )
+    with pytest.raises(RiskRejectedException):
+        ManualTradeService(session, adapter2).place_order(body=body2, trading_mode="testnet", operator_user_id=1)
+
+
+def test_futures_setup_failure_does_not_submit(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", fail_set_margin=True)
+    body = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_000, tp=52_000,
+        market_type="USDM_PERP", intent="OPEN_LONG", leverage=3, client_order_id="setup-fail",
+    )
+    with pytest.raises(Exception):
+        ManualTradeService(session, adapter).place_order(body=body, trading_mode="testnet", operator_user_id=1)
+    assert adapter.submit_calls == []
+
+
+def test_futures_margin_and_exposure_caps(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", futures_wallet=10_000)
+    # 名义 0.4 BTC * 50000 = 20000, 3x 保证金约 6667 > 15% * 10000
+    body = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.4, sl=49_000, tp=52_000,
+        market_type="USDM_PERP", intent="OPEN_LONG", leverage=3,
+        override_checks=["futures_margin", "futures_exposure"],
+        client_order_id="margin-cap",
+    )
+    with pytest.raises(RiskRejectedException):
+        ManualTradeService(session, adapter).place_order(body=body, trading_mode="testnet", operator_user_id=1)
+
+
+def test_open_rejected_when_filters_unavailable(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", filters_unavailable=True)
+    body = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_900, tp=50_500,
+        market_type="SPOT", client_order_id="nofilt",
+    )
+    with pytest.raises(RiskRejectedException):
+        ManualTradeService(session, adapter).place_order(body=body, trading_mode="testnet", operator_user_id=1)
+
+
+def test_open_rejected_without_symbol_config_or_asset_class(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED")
+    session.execute(select(SymbolConfig)).scalars().all()
+    for cfg in session.execute(select(SymbolConfig)).scalars().all():
+        session.delete(cfg)
+    session.commit()
+    body = ManualOrderCreate(
+        symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_900, tp=50_500,
+        market_type="SPOT", client_order_id="noconfig",
+    )
+    with pytest.raises(RiskRejectedException):
+        ManualTradeService(session, adapter).place_order(body=body, trading_mode="testnet", operator_user_id=1)
+
+
+def test_funding_sync_skips_when_no_real_income(session):
+    adapter = SimulatedAdapter(fill_mode="FILLED", funding_rate=0.0002)
+    ManualTradeService(session, adapter).place_order(
+        body=ManualOrderCreate(
+            symbol="BTCUSDT", side="BUY", qty=0.02, sl=49_000, tp=52_000,
+            market_type="USDM_PERP", intent="OPEN_LONG", leverage=3, client_order_id="f-skip",
+        ),
+        trading_mode="testnet", operator_user_id=1,
+    )
+    n = FundingService(session, adapter).sync(trading_mode="testnet")
+    assert n == 0
+
+
+def test_corporate_action_cancels_open_orders(session):
+    adapter = SimulatedAdapter(fill_mode="NEW")
+    order, _ = OrderExecutor(session, adapter).open_long(
+        proposal=_proposal(), decision_id=21, account_id=1, trading_mode="testnet",
+        available_usdt=10_000, current_price=50_000,
+    )
+    session.commit()
+    cfg = session.execute(select(SymbolConfig).where(SymbolConfig.market_type == "SPOT")).scalars().first()
+    cfg.status = "HALT"
+    cfg.corporate_action = "SUSPENSION"
+    session.commit()
+    result = CorporateActionService(session, adapter).run_once(trading_mode="testnet")
+    session.commit()
+    session.refresh(order)
+    assert order.status == OrderStatus.CANCELLED.value
+    assert result["triggered"][0]["cancel_orders"]["ok"]

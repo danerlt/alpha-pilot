@@ -47,6 +47,12 @@ def session():
             user_template="user ${current_price}",
             active=True,
         ))
+        from src.models.symbol_config import SymbolConfig
+        s.add(SymbolConfig(
+            symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol="BTCUSDT",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+        ))
         s.flush()
         yield s
 
@@ -106,6 +112,9 @@ class _PipelineAdapter(ExchangeAdapter):
     def get_order(self, s, oid): raise NotImplementedError
     def cancel_order(self, s, oid): raise NotImplementedError
     def get_balance(self, asset): return 10_000.0 if asset == "USDT" else 0.0
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT"):
+        from src.core.exchange.types import ExchangeFilters
+        return ExchangeFilters(symbol=symbol, market_type=market_type, step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5.0)
 
 
 VALID_OPEN_LONG = json.dumps({
