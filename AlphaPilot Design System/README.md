@@ -1,13 +1,15 @@
 # AlphaPilot Design System
 
-面向数字货币市场的 **AI 自主交易系统** 品牌与 UI 设计系统。AlphaPilot 不是"交易建议助手"——它是一个**在明确边界内可自主运行的 AI 数字货币交易平台**。
+面向币安加密货币、美股代币、港股代币的 **AI 自主交易系统** 品牌与 UI 设计系统。AlphaPilot 不是"交易建议助手"——它是一个**在明确边界内可自主运行的 AI 交易平台**。
+
+> **2026-12-29**：下文若仍出现「数字货币 / 现货优先」等旧表述，那是设计系统起草时的产品上下文。现行第一阶段范围见 [`docs/第一阶段范围.md`](../docs/第一阶段范围.md)：现货和永续都做，合约允许开空，现货只做多，界面按市场类型展示。
 
 ## 产品上下文
 
-- **产品名**: AlphaPilot（基于 PRD v1）
-- **平台**: Binance 数字货币（MVP: BTC/ETH，现货优先）
+- **产品名**: AlphaPilot（基于 PRD v1，范围以第一阶段确认为准）
+- **平台**: Binance 加密货币、美股代币、港股代币；现货与永续
 - **核心能力**:
-  - AI 结构化交易决策（OPEN_LONG / CLOSE_LONG / HOLD + 固定 schema）
+  - AI 结构化交易决策（OPEN_LONG / CLOSE_LONG / OPEN_SHORT / CLOSE_SHORT / HOLD + 固定 schema；开空仅合约）
   - 执行守卫（PASS / REJECT / DEGRADE）与硬风控熔断
   - 市场状态识别（trending_up / trending_down / ranging / chaotic）
   - 经验库沉淀 + 受控进化（Shadow Mode / 自动回滚）

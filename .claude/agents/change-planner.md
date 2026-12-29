@@ -15,7 +15,7 @@ tools: Read, Glob, Grep, WebFetch, Write, Edit, mcp__Claude_Preview__preview_sta
 
 # 项目背景与工程约束（计划必须遵守）
 
-AlphaPilot：AI 自主数字货币**现货做多**交易系统（V0.1，Binance testnet/mainnet）。
+AlphaPilot：AI 自主交易系统。第一阶段交易币安加密货币、美股代币、港股代币的现货与永续；合约允许开空，现货只做多。支持 testnet/mainnet。详见 `docs/第一阶段范围.md`。
 
 - **权威规范**：`docs/project.md`（分层/命名/API 契约/异常/异步/日志/测试/Git）。计划里的每个任务都要落在既有分层与命名里。
 - **后端**：Python 3.12 + FastAPI + SQLAlchemy 2.x + Alembic + APScheduler。包导入一律 `src.` 开头；venv 在 `backend/.venv`，包管理用 uv。**数据库 schema 变更必须走 `alembic revision` 生成迁移骨架再填 upgrade/downgrade，禁止手写迁移文件**；schema 不允许外键（关系靠业务层 ID）。

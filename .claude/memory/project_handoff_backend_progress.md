@@ -20,8 +20,7 @@
   settings 单例，DB 配置从未生效——现 apply 会 setattr 回 get_app_config() 单例。
   已知限制：api 多 worker 下非当前 worker 要等重启（本地单 worker 无感）。
 
-- **现货 vs 合约**：交易链路维持 Spot 不动；行情页 mark price/funding/OI 借 USDT-M **公共**端点
-  （`adapter.get_futures_metrics`，不可用返 null）。被适配层隔离、可逆；整体迁合约需老板拍板。
+- **现货 vs 合约（2026-07-05 当时口径，已被现行范围取代）**：当时交易链路维持 Spot 不动；行情页 mark price/funding/OI 借 USDT-M **公共**端点。现行第一阶段已做现货与永续，合约允许开空，见 `docs/第一阶段范围.md`。
 - 手动下单/改 SLTP 权限暂 `require_admin`（P4 RBAC 后放宽 trader+）；LIMIT 手动单返回"暂不支持"。
 - 权限矩阵在 `src/services/system/permissions.py`，`role_aliases: {"user": "trader"}` 过渡映射。
 - **端点变更后必须重导 OpenAPI**：`cd backend && uv run python scripts/export_openapi.py`

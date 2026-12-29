@@ -7,10 +7,10 @@
 在新机器上开启新的 Claude 会话时：
 
 1. 克隆仓库并 `cd` 进入项目目录
-2. 告诉 Claude：**"读取 CLAUDE.md、docs/project.md 和 .claude/memory/ 目录下所有记忆文件，然后继续开发"**
+2. 告诉 Claude：**"读取 CLAUDE.md、docs/第一阶段范围.md、docs/project.md 和 .claude/memory/ 目录下所有记忆文件，然后继续开发"**
 3. Claude 会读取 `.claude/memory/MEMORY.md` 及所有链接文件，恢复完整上下文
 
-> **编码前必读优先级**：① 用户/老板明确指示 → ② [`docs/project.md`](docs/project.md)（工程宪法，全量结构/命名/分层/API 契约/异常/异步/日志/测试/Git 规范）→ ③ spec v3.7 / 模板。本 CLAUDE.md 仅为"快速恢复指南"，结构细节以 project.md 为权威。
+> **编码前必读优先级**：① 用户/老板明确指示 → ② [`docs/第一阶段范围.md`](docs/第一阶段范围.md)（第一阶段现行产品范围）→ ③ [`docs/project.md`](docs/project.md)（工程宪法，全量结构/命名/分层/API 契约/异常/异步/日志/测试/Git 规范）→ ④ spec v3.7 / 模板。本 CLAUDE.md 仅为"快速恢复指南"，结构细节以 project.md 为权威。
 
 ---
 
@@ -40,7 +40,7 @@
 
 ## 项目简介
 
-**AlphaPilot** — AI 自主数字货币现货交易系统，面向 Binance，V0.1 仅支持现货做多。
+**AlphaPilot** — AI 自主交易系统，面向 Binance。第一阶段交易币安上的加密货币、美股代币、港股代币；现货和永续都做。合约允许开空，现货只做多。交割放后，字段预留。现行范围见 [`docs/第一阶段范围.md`](docs/第一阶段范围.md)。
 
 | 层级 | 技术 |
 |------|------|
@@ -88,7 +88,7 @@
 | regime | 市场状态识别：trending_up / trending_down / ranging / chaotic |
 | strategy pipeline | prompt_composer → decision_solver（LLM 调用 + JSON 解析，失败兜底 HOLD）→ review_critic |
 | execution_guard | 风控校验 PASS/REJECT/DEGRADE（日亏损熔断、连续亏损、仓位上限、单笔风险） |
-| order_execution | 幂等开多/平多（trace_id = SHA256(decision_id:symbol:action)），写 Position+Order+Trade |
+| order_execution | 幂等开平仓（现货只做多，永续可开空；trace_id = SHA256(decision_id:symbol:action)），写 Position+Order+Trade |
 | monitoring | 止损检测、止盈轮询、日亏损熔断触发 |
 | experience_store | 已平仓交易经验记录与检索（含 experience_v2） |
 | reporting | 每日日报生成 |
@@ -150,7 +150,11 @@
 - 下单幂等性：`trace_id = SHA256(decision_id:symbol:action)`，重启可复现
 - LLM 兜底规则：JSON 解析失败 / 缺失 stop_loss / 非法动作 → 统一回退 `HOLD`
 - 熔断规则：日亏损 > 3% 或连续亏损 ≥ 3 笔 → 自动 REJECT，不可被 LLM 覆盖
-- CHAOTIC 市场状态 → DEGRADE：OPEN_LONG 降级为 HOLD
+- CHAOTIC 市场状态 → DEGRADE：开仓动作（`OPEN_LONG` / `OPEN_SHORT`）降级为 HOLD
+- 第一阶段范围：币安加密货币 / 美股代币 / 港股代币 × 现货 / 永续；合约逐仓；加密货币合约上限 5x、默认 3x，代币合约上限 3x、默认 2x；实际杠杆取系统上限与交易所档位上限的较小者
+- 同一标的同一市场不允许同时持有多头和空头
+- 急停后只允许人工恢复，并撤销全部挂单
+- 界面按市场类型展示（WP6）：现货页不显示合约字段；永续页显示杠杆、保证金、标记价、强平价、资金费率
 
 ---
 
