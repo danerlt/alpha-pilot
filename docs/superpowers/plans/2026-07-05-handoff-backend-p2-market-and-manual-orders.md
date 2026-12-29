@@ -4,7 +4,7 @@
 
 **Goal:** 实现 handoff/03 §3.1 行情域三个 REST 接口 + §3.2 手动下单三接口（守卫预检 / 下单 / 改 SL/TP），预检与实际下单同一套守卫规则。
 
-**Architecture:** 交易链路维持现货做多不变；行情页的资金费率/OI/标记价走 Binance USDT-M **公共**行情端点（无密钥，失败返 null）。守卫重构为 `evaluate()` 逐项产出 + `check()` 在其上重建（同一实现保证预检/实盘判定等价）。手动单与 AI 单共用 OrderExecutor 执行内核，幂等 trace_id = SHA256(`manual:{user_id}:{client_order_id}`)[:32]。盘口/逐笔 WS 代理拆到 P2b。
+**Architecture:** 本文是 2026-07-05 的实现计划，当时交易链路维持现货做多；行情页的资金费率/OI/标记价走 Binance USDT-M **公共**行情端点（无密钥，失败返 null）。**现行第一阶段**已扩展为现货与永续，界面按市场类型展示，见 [`docs/第一阶段范围.md`](../../第一阶段范围.md)。守卫重构为 `evaluate()` 逐项产出 + `check()` 在其上重建（同一实现保证预检/实盘判定等价）。手动单与 AI 单共用 OrderExecutor 执行内核，幂等 trace_id = SHA256(`manual:{user_id}:{client_order_id}`)[:32]。盘口/逐笔 WS 代理拆到 P2b。
 
 **Tech Stack:** Python 3.12 / FastAPI / SQLAlchemy 2.x 同步 / python-binance / pytest
 
