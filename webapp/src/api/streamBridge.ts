@@ -47,12 +47,22 @@ export function startStreamBridge() {
   });
 
   stream.subscribe("market.ticker", (t) => {
+    const marketType = t.marketType ?? (t as { market_type?: string }).market_type;
     queryClient.setQueryData<MarketSymbol[]>(qk.marketSymbols, (prev) =>
       prev?.map((s) =>
-        s.symbol === t.symbol
+        s.symbol === t.symbol && (!marketType || s.marketType === marketType)
           ? { ...s, price: t.price, changePct24h: t.changePct24h }
           : s,
       ),
     );
+  });
+
+  stream.subscribe("task.status_changed", (payload) => {
+    const taskId = payload.task_id != null ? String(payload.task_id) : "";
+    if (!taskId) return;
+    void queryClient.invalidateQueries({ queryKey: qk.task(taskId) });
+    void queryClient.invalidateQueries({ queryKey: qk.positions });
+    void queryClient.invalidateQueries({ queryKey: qk.orders });
+    void queryClient.invalidateQueries({ queryKey: qk.killSwitch });
   });
 }

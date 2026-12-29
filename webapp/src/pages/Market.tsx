@@ -20,6 +20,7 @@ import {
 } from "@/api/queries";
 import { subscribeMarketStream } from "@/api/marketStream";
 import type { OrderBook, RecentTrade, Regime } from "@/api/types";
+import { asMarketType } from "@/lib/market";
 import { fmt } from "@/lib/format";
 
 const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"];
@@ -40,36 +41,38 @@ function fmtVol(v: number) {
 export default function Market() {
   const [params, setParams] = useSearchParams();
   const symbol = params.get("symbol") ?? "BTCUSDT";
+  const marketType = asMarketType(params.get("market_type"));
   const [tf, setTf] = useState("15m");
   const [obTab, setObTab] = useState<"book" | "trades">("book");
 
   const { data: symbols = [] } = useMarketSymbols();
-  const { data: klines = [] } = useKlines(symbol, tf);
-  const { data: ticker } = useTicker(symbol);
+  const { data: klines = [] } = useKlines(symbol, tf, marketType);
+  const { data: ticker } = useTicker(symbol, marketType);
   const { data: positions = [] } = usePositions();
 
-  // 盘口/逐笔走 /ws/market 行情流（handoff P2b），一连接一 symbol
+  // 盘口/逐笔走 /ws/market 行情流（handoff P2b），一连接一 (symbol, market_type)
   const [book, setBook] = useState<OrderBook | null>(null);
   const [recent, setRecent] = useState<RecentTrade[]>([]);
   useEffect(() => {
     setBook(null);
     setRecent([]);
-    return subscribeMarketStream(symbol, {
+    return subscribeMarketStream(symbol, marketType, {
       onDepth: setBook,
       onTrade: (t) => setRecent((prev) => [t, ...prev].slice(0, 20)),
     });
-  }, [symbol]);
+  }, [symbol, marketType]);
 
-  const cur = symbols.find((s) => s.symbol === symbol);
-  const price = cur?.price ?? 0;
+  const cur = symbols.find((s) => s.symbol === symbol && s.marketType === marketType) ?? symbols.find((s) => s.symbol === symbol);
+  const price = ticker?.lastPrice ?? cur?.price ?? 0;
   const chg = cur?.changePct24h ?? 0;
   const regime = cur?.regime ?? "ranging";
+  const futures = marketType !== "SPOT";
   const position = useMemo(
-    () => positions.find((p) => p.symbol === symbol),
-    [positions, symbol],
+    () => positions.find((p) => p.symbol === symbol && p.marketType === marketType),
+    [positions, symbol, marketType],
   );
 
-  const setSymbol = (s: string) => setParams({ symbol: s }, { replace: true });
+  const setSymbol = (s: string, mt: string) => setParams({ symbol: s, market_type: mt }, { replace: true });
 
   return (
     <PageShell title="行情" sub="MARKET">
@@ -83,11 +86,11 @@ export default function Market() {
         >
           {symbols.map((s) => {
             const up = s.changePct24h >= 0;
-            const sel = s.symbol === symbol;
+            const sel = s.symbol === symbol && s.marketType === marketType;
             return (
               <button
-                key={s.symbol}
-                onClick={() => setSymbol(s.symbol)}
+                key={`${s.symbol}-${s.marketType}`}
+                onClick={() => setSymbol(s.symbol, s.marketType)}
                 className={`flex w-full cursor-pointer items-center gap-2.5 border-b border-line-soft px-3.5 py-[11px] text-left ${
                   sel ? "bg-bg-3" : "hover:bg-bg-3/50"
                 }`}
@@ -108,7 +111,9 @@ export default function Market() {
                       />
                     )}
                   </div>
-                  <div className="font-mono text-micro text-fg-4">USDT 现货</div>
+                  <div className="font-mono text-micro text-fg-4">
+                    {s.marketType === "SPOT" ? "USDT 现货" : s.marketType === "USDM_PERP" ? "USDT 永续" : "USDT 交割"}
+                  </div>
                 </div>
                 <div className="text-right">
                   <div className="font-mono text-xs font-semibold text-fg-1">
@@ -132,7 +137,9 @@ export default function Market() {
                 <CoinAvatar symbol={symbol} size={32} />
                 <div>
                   <div className="font-mono text-[16px] font-bold text-fg-1">{symbol}</div>
-                  <div className="text-[10.5px] text-fg-3">现货 · Binance</div>
+                  <div className="text-[10.5px] text-fg-3">
+                    {marketType === "SPOT" ? "现货" : marketType === "USDM_PERP" ? "永续" : "交割"} · Binance
+                  </div>
                 </div>
               </div>
               <div className="flex items-baseline gap-2.5">
@@ -214,8 +221,8 @@ export default function Market() {
                     </>
                   ) : regime === "trending_down" ? (
                     <>
-                      当前判定 <b className="text-rose">trending_down</b>：EMA 空头排列。V0.1
-                      仅支持现货做多，AI 保持 <b>观望</b>。
+                      当前判定 <b className="text-rose">trending_down</b>：EMA 空头排列。
+                      {futures ? "合约可评估开空，仍须通过守卫与止损校验。" : "现货只做多，AI 保持观望。"}
                     </>
                   ) : regime === "chaotic" ? (
                     <>
@@ -229,10 +236,10 @@ export default function Market() {
                     </>
                   )}
                 </div>
-                {ticker && (
+                {futures && ticker && ticker.fundingRate != null && (
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     <Pill tone="cyan">资金费率 {(ticker.fundingRate * 100).toFixed(4)}%</Pill>
-                    <Pill>持仓量 {fmt(ticker.openInterest, 0)}</Pill>
+                    {ticker.openInterest != null && <Pill>持仓量 {fmt(ticker.openInterest, 0)}</Pill>}
                     <Pill>下次结算 {ticker.nextFundingIn}</Pill>
                   </div>
                 )}
@@ -243,7 +250,13 @@ export default function Market() {
 
         {/* 右列：下单 + 盘口/成交 + 市场信息 */}
         <div className="flex min-w-0 flex-col gap-4">
-          <OrderTicket symbol={symbol} price={price} />
+          <OrderTicket
+            symbol={symbol}
+            price={price}
+            marketType={marketType}
+            assetClass={cur?.assetClass ?? "CRYPTO"}
+            position={position}
+          />
 
           <Card
             className="h-fit"
@@ -272,15 +285,18 @@ export default function Market() {
             )}
           </Card>
 
-          {ticker && (
-            <Card title="市场信息" className="h-fit">
+          {ticker && futures && (
+            <Card title="合约信息" className="h-fit">
               {(
                 [
-                  ["资金费率", `${(ticker.fundingRate * 100).toFixed(4)}%`, ticker.fundingRate >= 0 ? "pos" : "neg"],
+                  ["资金费率", ticker.fundingRate != null ? `${(ticker.fundingRate * 100).toFixed(4)}%` : "—", ticker.fundingRate != null && ticker.fundingRate >= 0 ? "pos" : "neg"],
                   ["下次结算", ticker.nextFundingIn, ""],
-                  ["持仓量 OI", fmt(ticker.openInterest, 0), ""],
-                  ["标记价格", fmt(ticker.markPrice, price > 1000 ? 1 : 3), ""],
-                  ["指数价格", fmt(ticker.indexPrice, price > 1000 ? 1 : 3), ""],
+                  ["持仓量 OI", ticker.openInterest != null ? fmt(ticker.openInterest, 0) : "—", ""],
+                  ["标记价格", ticker.markPrice != null ? fmt(ticker.markPrice, price > 1000 ? 1 : 3) : "—", ""],
+                  ["指数价格", ticker.indexPrice != null ? fmt(ticker.indexPrice, price > 1000 ? 1 : 3) : "—", ""],
+                  ["杠杆上限", `${cur?.assetClass === "US_STOCK_TOKEN" || cur?.assetClass === "HK_STOCK_TOKEN" ? 3 : 5}x`, ""],
+                  ["保证金", position?.marginUsdt != null ? `$${fmt(position.marginUsdt)}` : "—", ""],
+                  ["强平价", position?.liquidationPrice != null ? fmt(position.liquidationPrice) : "—", ""],
                 ] as const
               ).map(([l, v, tone], i, a) => (
                 <div

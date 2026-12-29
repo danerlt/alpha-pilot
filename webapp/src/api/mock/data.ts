@@ -95,6 +95,15 @@ export const mockPositions: Position[] = [
     tp: 68900,
     age: "2h 13m",
     strategy: "趋势跟随",
+    marketType: "SPOT",
+    assetClass: "CRYPTO",
+    markPrice: null,
+    leverage: null,
+    marginMode: null,
+    marginUsdt: null,
+    liquidationPrice: null,
+    closeState: null,
+    closeReason: null,
   },
   {
     id: "p_02",
@@ -110,21 +119,57 @@ export const mockPositions: Position[] = [
     tp: 3380,
     age: "45m",
     strategy: "突破确认",
+    marketType: "USDM_PERP",
+    assetClass: "CRYPTO",
+    markPrice: 3221.4,
+    leverage: 3,
+    marginMode: "ISOLATED",
+    marginUsdt: 880.12,
+    liquidationPrice: 2410,
+    closeState: null,
+    closeReason: null,
+  },
+  {
+    id: "p_03",
+    symbol: "SOLUSDT",
+    side: "SHORT",
+    qty: 12,
+    entry: 142.35,
+    mark: 140.1,
+    pnl: 27.0,
+    pnlPct: 1.58,
+    marginPct: 1.2,
+    sl: 148.5,
+    tp: 132.0,
+    age: "18m",
+    strategy: "趋势跟随",
+    marketType: "USDM_PERP",
+    assetClass: "CRYPTO",
+    markPrice: 140.1,
+    leverage: 3,
+    marginMode: "ISOLATED",
+    marginUsdt: 569.4,
+    liquidationPrice: 186.2,
+    closeState: "pending_close",
+    closeReason: "SUSPENSION",
   },
 ];
 
 export const mockOrders: Order[] = [
-  { id: "o_1", ts: "14:23:09", symbol: "BTCUSDT", side: "BUY", type: "MARKET", qty: 0.048, price: 67420.5, status: "FILLED" },
-  { id: "o_2", ts: "14:23:09", symbol: "BTCUSDT", side: "SELL", type: "STOP", qty: 0.048, price: 64210, status: "WORKING" },
-  { id: "o_3", ts: "14:23:09", symbol: "BTCUSDT", side: "SELL", type: "TAKE_PROFIT", qty: 0.048, price: 68900, status: "WORKING" },
-  { id: "o_4", ts: "13:45:12", symbol: "ETHUSDT", side: "BUY", type: "LIMIT", qty: 0.82, price: 3240, status: "FILLED" },
-  { id: "o_5", ts: "10:15:30", symbol: "BTCUSDT", side: "SELL", type: "MARKET", qty: 0.062, price: 68903.2, status: "FILLED" },
+  { id: "o_1", ts: "14:23:09", symbol: "BTCUSDT", side: "BUY", type: "MARKET", qty: 0.048, price: 67420.5, status: "FILLED", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: null, filledQuantity: 0.048 },
+  { id: "o_2", ts: "14:23:09", symbol: "BTCUSDT", side: "SELL", type: "STOP", qty: 0.048, price: 64210, status: "WORKING", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: true, intent: "CLOSE_LONG", leverage: null, filledQuantity: 0 },
+  { id: "o_3", ts: "14:23:09", symbol: "BTCUSDT", side: "SELL", type: "TAKE_PROFIT", qty: 0.048, price: 68900, status: "WORKING", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: true, intent: "CLOSE_LONG", leverage: null, filledQuantity: 0 },
+  { id: "o_4", ts: "13:45:12", symbol: "ETHUSDT", side: "BUY", type: "LIMIT", qty: 0.82, price: 3240, status: "FILLED", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: 3, filledQuantity: 0.82 },
+  { id: "o_5", ts: "10:15:30", symbol: "BTCUSDT", side: "SELL", type: "MARKET", qty: 0.062, price: 68903.2, status: "FILLED", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: true, intent: "CLOSE_LONG", leverage: null, filledQuantity: 0.062 },
+  { id: "o_6", ts: "15:02:11", symbol: "SOLUSDT", side: "SELL", type: "LIMIT", qty: 12, price: 143.2, status: "WORKING", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "SHORT", reduceOnly: false, intent: "OPEN_SHORT", leverage: 3, filledQuantity: 0 },
+  { id: "o_7", ts: "15:10:02", symbol: "ETHUSDT", side: "BUY", type: "LIMIT", qty: 0.5, price: 3200, status: "PARTIAL", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: 3, filledQuantity: 0.2 },
+  { id: "o_8", ts: "15:11:40", symbol: "BNBUSDT", side: "BUY", type: "MARKET", qty: 0.1, price: 585.2, status: "FAILED", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: null, filledQuantity: 0 },
 ];
 
 export const mockTrades: Trade[] = [
-  { id: "t_1", ts: "10:15:30", symbol: "BTCUSDT", action: "CLOSE_LONG", qty: 0.062, entry: 66100, exit: 68903.2, pnl: 173.8, pnlPct: 1.82, exitType: "TP", strategy: "止盈执行" },
-  { id: "t_2", ts: "昨天 22:40", symbol: "ETHUSDT", action: "CLOSE_LONG", qty: 1.2, entry: 3305, exit: 3266.4, pnl: -46.3, pnlPct: -1.17, exitType: "SL", strategy: "突破确认" },
-  { id: "t_3", ts: "昨天 16:02", symbol: "BTCUSDT", action: "CLOSE_LONG", qty: 0.05, entry: 65210, exit: 66480, pnl: 63.5, pnlPct: 1.95, exitType: "AI", strategy: "趋势跟随" },
+  { id: "t_1", ts: "10:15:30", symbol: "BTCUSDT", action: "CLOSE_LONG", qty: 0.062, entry: 66100, exit: 68903.2, pnl: 173.8, pnlPct: 1.82, exitType: "TP", strategy: "止盈执行", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", leverage: null, fundingPnl: null },
+  { id: "t_2", ts: "昨天 22:40", symbol: "ETHUSDT", action: "CLOSE_LONG", qty: 1.2, entry: 3305, exit: 3266.4, pnl: -46.3, pnlPct: -1.17, exitType: "SL", strategy: "突破确认", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", leverage: null, fundingPnl: null },
+  { id: "t_3", ts: "昨天 16:02", symbol: "BTCUSDT", action: "CLOSE_LONG", qty: 0.05, entry: 65210, exit: 66480, pnl: 63.5, pnlPct: 1.95, exitType: "AI", strategy: "趋势跟随", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", leverage: null, fundingPnl: null },
 ];
 
 // ---------- AI 决策 ----------
@@ -243,12 +288,14 @@ export const mockEvents: EventItem[] = [
 
 // ---------- 行情 ----------
 export const mockSymbols: MarketSymbol[] = [
-  { symbol: "BTCUSDT", price: 68863.92, changePct24h: 2.14, volume24h: 28_400_000_000, hasPosition: true, regime: "trending_up" },
-  { symbol: "ETHUSDT", price: 3219.92, changePct24h: -0.62, volume24h: 12_100_000_000, hasPosition: true, regime: "ranging" },
-  { symbol: "SOLUSDT", price: 142.35, changePct24h: 4.87, volume24h: 3_800_000_000, hasPosition: false, regime: "trending_up" },
-  { symbol: "BNBUSDT", price: 585.2, changePct24h: 0.34, volume24h: 1_600_000_000, hasPosition: false, regime: "ranging" },
-  { symbol: "XRPUSDT", price: 0.5234, changePct24h: -1.85, volume24h: 1_100_000_000, hasPosition: false, regime: "trending_down" },
-  { symbol: "DOGEUSDT", price: 0.1245, changePct24h: 7.42, volume24h: 950_000_000, hasPosition: false, regime: "chaotic" },
+  { symbol: "BTCUSDT", price: 68863.92, changePct24h: 2.14, volume24h: 28_400_000_000, hasPosition: true, regime: "trending_up", assetClass: "CRYPTO", marketType: "SPOT", status: "TRADING" },
+  { symbol: "BTCUSDT", price: 68870.1, changePct24h: 2.11, volume24h: 41_200_000_000, hasPosition: false, regime: "trending_up", assetClass: "CRYPTO", marketType: "USDM_PERP", status: "TRADING" },
+  { symbol: "ETHUSDT", price: 3219.92, changePct24h: -0.62, volume24h: 12_100_000_000, hasPosition: false, regime: "ranging", assetClass: "CRYPTO", marketType: "SPOT", status: "TRADING" },
+  { symbol: "ETHUSDT", price: 3221.4, changePct24h: -0.58, volume24h: 18_400_000_000, hasPosition: true, regime: "ranging", assetClass: "CRYPTO", marketType: "USDM_PERP", status: "TRADING" },
+  { symbol: "SOLUSDT", price: 142.35, changePct24h: 4.87, volume24h: 3_800_000_000, hasPosition: true, regime: "trending_up", assetClass: "CRYPTO", marketType: "USDM_PERP", status: "HALT" },
+  { symbol: "BNBUSDT", price: 585.2, changePct24h: 0.34, volume24h: 1_600_000_000, hasPosition: false, regime: "ranging", assetClass: "CRYPTO", marketType: "SPOT", status: "TRADING" },
+  { symbol: "XRPUSDT", price: 0.5234, changePct24h: -1.85, volume24h: 1_100_000_000, hasPosition: false, regime: "trending_down", assetClass: "CRYPTO", marketType: "SPOT", status: "TRADING" },
+  { symbol: "DOGEUSDT", price: 0.1245, changePct24h: 7.42, volume24h: 950_000_000, hasPosition: false, regime: "chaotic", assetClass: "CRYPTO", marketType: "SPOT", status: "TRADING" },
 ];
 
 const basePrice: Record<string, number> = {
@@ -260,9 +307,13 @@ const basePrice: Record<string, number> = {
   DOGEUSDT: 0.1245,
 };
 
-export function genKlines(symbol: string, n = 180): Kline[] {
-  const base = basePrice[symbol] ?? 100;
-  const rnd = seeded(symbol.split("").reduce((a, c) => a + c.charCodeAt(0), 7));
+function marketBasePrice(symbol: string, marketType = "SPOT"): number {
+  return mockSymbols.find((s) => s.symbol === symbol && s.marketType === marketType)?.price ?? basePrice[symbol] ?? 100;
+}
+
+export function genKlines(symbol: string, n = 180, marketType = "SPOT"): Kline[] {
+  const base = marketBasePrice(symbol, marketType);
+  const rnd = seeded(symbol.split("").reduce((a, c) => a + c.charCodeAt(0), 7) + (marketType === "SPOT" ? 0 : 17));
   const out: Kline[] = [];
   let c = base * 0.96;
   const t0 = 1_780_000_000_000; // 固定起点，保证可复现
@@ -286,23 +337,26 @@ export function genKlines(symbol: string, n = 180): Kline[] {
   return out;
 }
 
-export function genTicker(symbol: string): Ticker {
-  const p = basePrice[symbol] ?? 100;
+export function genTicker(symbol: string, marketType: MarketSymbol["marketType"] = "SPOT"): Ticker {
+  const p = mockSymbols.find((s) => s.symbol === symbol && s.marketType === marketType)?.price ?? basePrice[symbol] ?? 100;
+  const futures = marketType !== "SPOT";
   return {
     symbol,
+    marketType,
+    lastPrice: p,
     high24h: p * 1.024,
     low24h: p * 0.972,
     volume24h: (mockSymbols.find((s) => s.symbol === symbol)?.volume24h ?? 0) / p,
-    markPrice: p,
-    indexPrice: p * 0.9998,
-    fundingRate: 0.0001,
-    openInterest: 83_412,
-    nextFundingIn: "03:24:11",
+    markPrice: futures ? p : null,
+    indexPrice: futures ? p * 0.9998 : null,
+    fundingRate: futures ? 0.0001 : null,
+    openInterest: futures ? 83_412 : null,
+    nextFundingIn: futures ? "03:24:11" : "—",
   };
 }
 
-export function genOrderBook(symbol: string): OrderBook {
-  const p = basePrice[symbol] ?? 100;
+export function genOrderBook(symbol: string, marketType = "SPOT"): OrderBook {
+  const p = marketBasePrice(symbol, marketType);
   const rnd = seeded(99);
   const tick = p > 1000 ? 0.5 : p > 10 ? 0.01 : 0.0001;
   const mk = (dir: 1 | -1) =>
@@ -313,8 +367,8 @@ export function genOrderBook(symbol: string): OrderBook {
   return { asks: mk(1), bids: mk(-1) };
 }
 
-export function genRecentTrades(symbol: string): RecentTrade[] {
-  const p = basePrice[symbol] ?? 100;
+export function genRecentTrades(symbol: string, marketType = "SPOT"): RecentTrade[] {
+  const p = marketBasePrice(symbol, marketType);
   const rnd = seeded(7);
   return Array.from({ length: 20 }, (_, i) => ({
     ts: `14:2${3 - Math.floor(i / 10)}:${String(59 - i * 2).padStart(2, "0")}`,

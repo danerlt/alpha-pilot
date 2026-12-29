@@ -1,8 +1,9 @@
-/** 熔断/预警横幅 —— 对齐设计稿 enhancements.jsx HaltBanner */
+/** 熔断/预警横幅 —— 阈值取自 GET /api/risk/limits，不再写死。 */
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { RiskState } from "@/api/types";
-import { fmtPct } from "@/lib/format";
+import { useRiskLimits } from "@/api/queries";
+import { formatDayLossPct, formatLimitPct, toDayLossPoints, toPctPoints } from "@/lib/limits";
 
 export function HaltBanner({
   risk,
@@ -14,9 +15,13 @@ export function HaltBanner({
   onResolve?: () => void;
 }) {
   const navigate = useNavigate();
+  const { data: limits } = useRiskLimits();
   if (risk.state === "OK") return null;
   const halted = risk.state === "HALTED";
   const c = halted ? "var(--ap-rose)" : "var(--ap-amber)";
+  const threshold = limits ? toPctPoints(limits.maxDailyLossPct) : null;
+  const dayLoss = toDayLossPoints(risk.dayLossPct);
+  const thresholdText = limits ? formatLimitPct(limits.maxDailyLossPct) : "—";
   return (
     <div
       role="alert"
@@ -45,8 +50,10 @@ export function HaltBanner({
         </div>
         <div className="font-mono text-xs text-fg-2">
           {halted
-            ? `日损 ${fmtPct(risk.dayLossPct)} ≥ 阈值 −2.00% · 仅允许平仓与风险管理 · regime ${risk.regime}`
-            : `日损 ${fmtPct(risk.dayLossPct)} · 距阈值 ${Math.abs(-2.0 - risk.dayLossPct).toFixed(2)}% · regime ${risk.regime}`}
+            ? `日损 ${formatDayLossPct(risk.dayLossPct)} ≥ 阈值 −${thresholdText} · 仅允许平仓与风险管理 · regime ${risk.regime}`
+            : `日损 ${formatDayLossPct(risk.dayLossPct)} · 距阈值 ${
+                threshold == null ? "—" : Math.abs(-threshold - dayLoss).toFixed(2)
+              }% · regime ${risk.regime}`}
         </div>
       </div>
       <div className="relative flex shrink-0 gap-2">

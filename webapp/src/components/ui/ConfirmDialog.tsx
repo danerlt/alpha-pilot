@@ -12,6 +12,7 @@ export function ConfirmDialog({
   confirmLabel = "确认执行",
   requireText,
   busy = false,
+  confirmDisabled = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   requireText?: string;
   busy?: boolean;
+  confirmDisabled?: boolean;
 }) {
   const [text, setText] = useState("");
   const blocked = requireText !== undefined && text !== requireText;
@@ -48,7 +50,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             variant="danger"
-            disabled={blocked || busy}
+            disabled={blocked || busy || confirmDisabled}
             onClick={() => {
               onConfirm();
               setText("");

@@ -5,8 +5,11 @@ import {
   accountApi,
   adminApi,
   auditApi,
+  commandsApi,
   decisionsApi,
   eventsApi,
+  engineApi,
+  healthApi,
   labApi,
   marketApi,
   ordersApi,
@@ -15,9 +18,10 @@ import {
   riskApi,
   settingsApi,
   strategyApi,
+  tasksApi,
   tradesApi,
 } from "./services";
-import type { AttributionDim } from "./types";
+import type { AttributionDim, MarketType } from "./types";
 
 export const useRiskState = () =>
   useQuery({ queryKey: qk.risk, queryFn: riskApi.state });
@@ -32,7 +36,7 @@ export const usePositions = () =>
   useQuery({ queryKey: qk.positions, queryFn: positionsApi.list });
 
 export const useOrders = () =>
-  useQuery({ queryKey: qk.orders, queryFn: ordersApi.list });
+  useQuery({ queryKey: qk.orders, queryFn: () => ordersApi.list() });
 
 export const useTrades = () =>
   useQuery({ queryKey: qk.trades, queryFn: tradesApi.list });
@@ -46,16 +50,16 @@ export const useEvents = () =>
 export const useMarketSymbols = () =>
   useQuery({ queryKey: qk.marketSymbols, queryFn: marketApi.symbols });
 
-export const useKlines = (symbol: string, tf: string, limit = 64) =>
+export const useKlines = (symbol: string, tf: string, marketType: MarketType, limit = 64) =>
   useQuery({
-    queryKey: qk.klines(symbol, tf),
-    queryFn: () => marketApi.klines(symbol, tf, limit),
+    queryKey: qk.klines(symbol, tf, marketType),
+    queryFn: () => marketApi.klines(symbol, tf, limit, marketType),
   });
 
-export const useTicker = (symbol: string) =>
+export const useTicker = (symbol: string, marketType: MarketType) =>
   useQuery({
-    queryKey: qk.ticker(symbol),
-    queryFn: () => marketApi.ticker(symbol),
+    queryKey: qk.ticker(symbol, marketType),
+    queryFn: () => marketApi.ticker(symbol, marketType),
   });
 
 export const usePerformanceSummary = () =>
@@ -75,6 +79,50 @@ export const useStrategies = () =>
 
 export const useHardLimits = () =>
   useQuery({ queryKey: qk.hardLimits, queryFn: strategyApi.hardLimits });
+
+export const useRiskLimits = () =>
+  useQuery({ queryKey: qk.riskLimits, queryFn: strategyApi.riskLimits });
+
+export const useKillSwitch = () =>
+  useQuery({
+    queryKey: qk.killSwitch,
+    queryFn: commandsApi.killSwitch,
+    refetchInterval: 10_000,
+    retry: 1,
+  });
+
+export const useHealth = () =>
+  useQuery({
+    queryKey: qk.health,
+    queryFn: healthApi.get,
+    refetchInterval: 10_000,
+    retry: 1,
+  });
+
+export const useEngineHeartbeat = () =>
+  useQuery({
+    queryKey: qk.engineHeartbeat,
+    queryFn: engineApi.heartbeat,
+    refetchInterval: () => (typeof document !== "undefined" && document.visibilityState === "hidden" ? false : 5_000),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+    retry: 1,
+  });
+
+export const useTask = (taskId: string | null) =>
+  useQuery({
+    queryKey: qk.task(taskId ?? ""),
+    queryFn: () => tasksApi.get(taskId!),
+    enabled: Boolean(taskId),
+    refetchInterval: (q) => {
+      const status = q.state.data?.status?.toLowerCase() ?? "";
+      if (status === "completed" || status === "partial" || status === "success" || status === "failed") {
+        return false;
+      }
+      return 1000;
+    },
+  });
 
 export const useSymbolConfigs = () =>
   useQuery({ queryKey: qk.symbolConfigs, queryFn: strategyApi.symbolConfigs });

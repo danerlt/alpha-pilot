@@ -1,13 +1,13 @@
 /**
  * 行情流 —— 盘口/逐笔（handoff P2b `/ws/market`）。
- * 协议：ws://host/ws/market?token=<jwt>&symbol=X，一连接一 symbol；
- * 下行帧 {type: "market.ticker|market.depth|market.trades", symbol, ts, data}（不走 Response 包）。
- * mock 模式：定时器抖动生成盘口 + 逐笔。
+ * 协议：ws://host/ws/market?token=<jwt>&symbol=X&market_type=SPOT|USDM_PERP|USDM_DELIVERY
+ * 一连接一 (symbol, market_type)；下行帧 {type, symbol, ts, data}（不走 Response 包）。
+ * mock 模式：定时器抖动生成盘口 + 逐笔，并按市场类型区分价格。
  */
 import { USE_MOCK } from "./client";
 import { genOrderBook, genRecentTrades } from "./mock/data";
 import { getWsToken } from "./tokenStore";
-import type { OrderBook, RecentTrade } from "./types";
+import type { MarketType, OrderBook, RecentTrade } from "./types";
 import { resolveWsUrl } from "@/config";
 
 export interface MarketStreamHandlers {
@@ -22,20 +22,30 @@ function nowHms(ms?: number): string {
   return new Date(ms ?? Date.now()).toTimeString().slice(0, 8);
 }
 
-/** 订阅某 symbol 的盘口/逐笔；返回取消函数（换 symbol = 取消后重订） */
-export function subscribeMarketStream(
+export function buildMarketStreamQuery(
   symbol: string,
-  handlers: MarketStreamHandlers,
-): () => void {
-  if (USE_MOCK) return mockSubscribe(symbol, handlers);
-  return wsSubscribe(symbol, handlers);
+  marketType: MarketType,
+  token?: string | null,
+): string {
+  const params = new URLSearchParams({ symbol, market_type: marketType });
+  if (token) params.set("token", token);
+  return params.toString();
 }
 
-// ---------- mock ----------
-function mockSubscribe(symbol: string, h: MarketStreamHandlers): () => void {
-  const base = genOrderBook(symbol);
+/** 订阅某 symbol + market_type 的盘口/逐笔；返回取消函数（换市场 = 取消后重订） */
+export function subscribeMarketStream(
+  symbol: string,
+  marketType: MarketType,
+  handlers: MarketStreamHandlers,
+): () => void {
+  if (USE_MOCK) return mockSubscribe(symbol, marketType, handlers);
+  return wsSubscribe(symbol, marketType, handlers);
+}
+
+function mockSubscribe(symbol: string, marketType: MarketType, h: MarketStreamHandlers): () => void {
+  const base = genOrderBook(symbol, marketType);
   h.onDepth?.(base);
-  genRecentTrades(symbol)
+  genRecentTrades(symbol, marketType)
     .slice(0, 14)
     .reverse()
     .forEach((t) => h.onTrade?.(t));
@@ -57,18 +67,14 @@ function mockSubscribe(symbol: string, h: MarketStreamHandlers): () => void {
   return () => clearInterval(timer);
 }
 
-// ---------- 真后端 /ws/market ----------
-function wsSubscribe(symbol: string, h: MarketStreamHandlers): () => void {
+function wsSubscribe(symbol: string, marketType: MarketType, h: MarketStreamHandlers): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
   let retry = 0;
 
   const url = () => {
     const base = resolveWsUrl().replace(/\/ws$/, "/ws/market");
-    const params = new URLSearchParams({ symbol });
-    const token = getWsToken();
-    if (token) params.set("token", token);
-    return `${base}?${params.toString()}`;
+    return `${base}?${buildMarketStreamQuery(symbol, marketType, getWsToken())}`;
   };
 
   const connect = () => {
@@ -104,7 +110,6 @@ function wsSubscribe(symbol: string, h: MarketStreamHandlers): () => void {
             side: t.side === "buy" ? "BUY" : "SELL",
           });
         }
-        // market.ticker 帧由行情页头部沿用 REST ticker + streamBridge，暂不消费
       } catch {
         // 忽略非 JSON 帧
       }

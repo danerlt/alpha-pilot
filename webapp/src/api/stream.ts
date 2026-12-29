@@ -14,7 +14,7 @@ import type {
   EventItem,
   RiskState,
 } from "./types";
-import { mockAccount, mockRiskState } from "./mock/data";
+import { mockAccount, mockRiskState, mockSymbols } from "./mock/data";
 
 export type Scene = "ok" | "warn" | "halted";
 
@@ -22,6 +22,18 @@ export interface TickerUpdate {
   symbol: string;
   price: number;
   changePct24h: number;
+  marketType?: string;
+}
+
+export type ConnectionState = "connected" | "connecting" | "disconnected";
+
+export interface TaskStatusChanged {
+  task_id?: string | number;
+  status?: string;
+  result?: unknown;
+  engine?: string;
+  cancel_orders?: { ok?: unknown[]; failed?: unknown[] };
+  close_positions?: { ok?: unknown[]; failed?: unknown[] };
 }
 
 export interface StreamEvents {
@@ -31,6 +43,8 @@ export interface StreamEvents {
   "decision.progress": DecisionProgressEvent;
   "decision.complete": Decision;
   "market.ticker": TickerUpdate;
+  "task.status_changed": TaskStatusChanged;
+  "connection.state": ConnectionState;
 }
 
 export type StreamTopic = keyof StreamEvents;
@@ -44,6 +58,7 @@ interface Stream {
   setScene(scene: Scene): void;
   /** 本地补一条事件（仅 mock 生效，如「配置修改已确认」） */
   emitEvent(e: Omit<EventItem, "id" | "ts">): void;
+  connectionState(): ConnectionState;
 }
 
 function nowTs(): string {
@@ -59,7 +74,9 @@ class MockStream implements Stream {
   private cycleTimers: ReturnType<typeof setTimeout>[] = [];
   private scene: Scene = "ok";
   private equity = mockAccount.equity;
-  private prices: Record<string, number> = { BTCUSDT: 68863.92, ETHUSDT: 3219.92 };
+  private prices: Record<string, number> = Object.fromEntries(
+    mockSymbols.map((s) => [`${s.symbol}:${s.marketType}`, s.price]),
+  );
   private seq = 0;
   private decisionSeq = 0;
 
@@ -99,6 +116,10 @@ class MockStream implements Stream {
     this.emit("event.append", this.mkEvent(e));
   }
 
+  connectionState(): ConnectionState {
+    return "connected";
+  }
+
   // ---------- 内部 ----------
   private riskState(): RiskState {
     if (this.scene === "halted")
@@ -118,6 +139,7 @@ class MockStream implements Stream {
 
   private start() {
     if (this.timers.length > 0) return; // 幂等
+    this.emit("connection.state", "connected");
     // 账户快照 + 行情 tick（4s）
     this.timers.push(
       setInterval(() => {
@@ -127,12 +149,14 @@ class MockStream implements Stream {
           ts: nowTs().slice(0, 5),
           equity: Math.round(this.equity * 100) / 100,
         });
-        for (const sym of Object.keys(this.prices)) {
-          this.prices[sym] *= 1 + (Math.random() - 0.5) * 0.0008;
+        for (const row of mockSymbols) {
+          const key = `${row.symbol}:${row.marketType}`;
+          this.prices[key] *= 1 + (Math.random() - 0.5) * 0.0008;
           this.emit("market.ticker", {
-            symbol: sym,
-            price: Math.round(this.prices[sym] * 100) / 100,
-            changePct24h: sym === "BTCUSDT" ? 2.14 : -0.62,
+            symbol: row.symbol,
+            marketType: row.marketType,
+            price: Math.round(this.prices[key] * 100) / 100,
+            changePct24h: row.changePct24h,
           });
         }
       }, 4000),
@@ -257,6 +281,7 @@ class WsStream implements Stream {
   private subscriberCount = 0;
   private seenIds = new Set<string>();
   private lastEventId: string | null = null;
+  private conn: ConnectionState = "disconnected";
 
   private url(): string {
     const base = resolveWsUrl();
@@ -293,6 +318,15 @@ class WsStream implements Stream {
     // 真后端下事件由服务端产生
   }
 
+  connectionState(): ConnectionState {
+    return this.conn;
+  }
+
+  private setConn(next: ConnectionState) {
+    this.conn = next;
+    this.dispatch("connection.state", next);
+  }
+
   private dispatch<T extends StreamTopic>(topic: T, payload: StreamEvents[T]) {
     this.handlers
       .get(topic)
@@ -300,14 +334,17 @@ class WsStream implements Stream {
   }
 
   private connect() {
+    this.setConn("connecting");
     try {
       this.ws = new WebSocket(this.url());
     } catch {
+      this.setConn("disconnected");
       this.scheduleReconnect();
       return;
     }
     this.ws.onopen = () => {
       this.retry = 0;
+      this.setConn("connected");
     };
     this.ws.onmessage = (ev) => {
       try {
@@ -320,10 +357,10 @@ class WsStream implements Stream {
           this.seenIds = new Set([...this.seenIds].slice(-250));
         }
         this.lastEventId = env.event_id;
-        // 精确主题分发（decision.progress / decision.complete / risk.state / account.snapshot / market.*）
+        // 精确主题分发（decision.progress / decision.complete / risk.state / account.snapshot / market.* / task.status_changed）
         this.dispatch(
           env.event_type as StreamTopic,
-          env.payload as never,
+          (env.event_type === "task.status_changed" ? { ...env.payload, task_id: env.payload.task_id ?? env.payload.id } : env.payload) as never,
         );
         // 全部事件映射进事件流 UI
         this.dispatch("event.append", envelopeToEventItem(env));
@@ -331,7 +368,10 @@ class WsStream implements Stream {
         // 非 JSON 心跳帧等，忽略
       }
     };
-    this.ws.onclose = () => this.scheduleReconnect();
+    this.ws.onclose = () => {
+      this.setConn("disconnected");
+      this.scheduleReconnect();
+    };
     this.ws.onerror = () => this.ws?.close();
   }
 
@@ -345,6 +385,7 @@ class WsStream implements Stream {
     this.subscriberCount = 0;
     this.ws?.close();
     this.ws = null;
+    this.setConn("disconnected");
   }
 }
 

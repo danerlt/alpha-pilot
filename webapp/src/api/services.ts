@@ -18,6 +18,7 @@ import {
   fromWireOrder,
   fromWirePerfSummary,
   fromWireRiskLimits,
+  fromWireRiskLimitsRaw,
   fromWireDecision,
   fromWireDecisionDetail,
   fromWireExchangeSettings,
@@ -36,6 +37,11 @@ import {
   fromWireTicker,
   fromWireTrade,
   fromWireUser,
+  fromWireOrderCancel,
+  fromWireTaskStatus,
+  fromWireKillSwitch,
+  fromWireHealth,
+  fromWireEngineHeartbeat,
   type WireAccount,
   type WireAttribution,
   type WireCatchup,
@@ -62,11 +68,19 @@ import {
   type WireTicker,
   type WireTrade,
   type WireUser,
+  type WireOrderCancel,
+  type WireEmergencyStopAccepted,
+  type WireTaskStatus,
+  type WireKillSwitch,
+  type WireHealth,
+  type WireEngineHeartbeat,
 } from "./wire";
 import type {
   AccountSnapshot,
   AttributionDim,
+  MarketType,
   OrderTicketPayload,
+  RiskLimits,
   StrategyCard,
   SymbolConfig,
   User,
@@ -74,9 +88,11 @@ import type {
 
 /** 手动下单 payload → 后端 ManualOrderCreate（snake_case wire 形状） */
 function toWireOrder(payload: OrderTicketPayload) {
-  return {
+  const body: Record<string, unknown> = {
     symbol: payload.symbol,
+    market_type: payload.marketType,
     side: payload.side,
+    intent: payload.intent,
     type: payload.type,
     qty: payload.qty,
     price: payload.price ?? null,
@@ -85,6 +101,11 @@ function toWireOrder(payload: OrderTicketPayload) {
     reduce_only: payload.reduceOnly,
     override_checks: payload.overrideChecks ?? [],
   };
+  if (payload.marketType !== "SPOT") {
+    body.leverage = payload.leverage ?? null;
+    body.margin_mode = payload.marginMode ?? "ISOLATED";
+  }
+  return body;
 }
 
 export const riskApi = {
@@ -114,8 +135,10 @@ export const positionsApi = {
 };
 
 export const ordersApi = {
-  list: () =>
-    http<WireOrder[]>("/api/orders").then((ws) => ws.map(fromWireOrder)),
+  list: (marketType?: MarketType) => {
+    const qs = marketType ? `?market_type=${marketType}` : "";
+    return http<WireOrder[]>(`/api/orders${qs}`).then((ws) => ws.map(fromWireOrder));
+  },
   precheck: (payload: OrderTicketPayload) =>
     http<WirePrecheck>("/api/orders/precheck", {
       method: "POST",
@@ -126,6 +149,11 @@ export const ordersApi = {
       method: "POST",
       body: JSON.stringify(toWireOrder(payload)),
     }).then(() => ({ ok: true })),
+  cancel: (orderId: string, reason = "user_cancel") =>
+    http<WireOrderCancel>(`/api/orders/${orderId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ confirmation: "CANCEL ORDER", reason }),
+    }).then(fromWireOrderCancel),
 };
 
 export const tradesApi = {
@@ -155,12 +183,14 @@ export const marketApi = {
     http<WireMarketSymbol[]>("/api/market/symbols").then((ws) =>
       ws.map(fromWireMarketSymbol),
     ),
-  klines: (symbol: string, interval: string, limit = 180) =>
+  klines: (symbol: string, interval: string, limit = 180, marketType: MarketType = "SPOT") =>
     http<WireKline[]>(
-      `/api/market/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
+      `/api/market/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}&market_type=${encodeURIComponent(marketType)}`,
     ).then((ws) => ws.map(fromWireKline)),
-  ticker: (symbol: string) =>
-    http<WireTicker>(`/api/market/ticker?symbol=${symbol}`).then(fromWireTicker),
+  ticker: (symbol: string, marketType: MarketType) =>
+    http<WireTicker>(
+      `/api/market/ticker?symbol=${encodeURIComponent(symbol)}&market_type=${encodeURIComponent(marketType)}`,
+    ).then((w) => fromWireTicker(w, marketType)),
   // 盘口/逐笔走 /ws/market 行情流，见 marketStream.ts
 };
 
@@ -187,6 +217,17 @@ export const strategyApi = {
     }),
   hardLimits: () =>
     http<WireRiskLimits>("/api/risk/limits").then(fromWireRiskLimits),
+  riskLimits: () =>
+    http<WireRiskLimits>("/api/risk/limits").then(fromWireRiskLimitsRaw),
+  updateRiskLimits: (changes: Record<string, number | string>, reason: string) =>
+    http<WireRiskLimits>("/api/risk/limits", {
+      method: "POST",
+      body: JSON.stringify({
+        confirmation: "UPDATE RISK LIMITS",
+        changes,
+        reason,
+      }),
+    }).then(fromWireRiskLimitsRaw),
   symbolConfigs: () => http<SymbolConfig[]>("/api/admin/symbols"),
 };
 
@@ -393,6 +434,39 @@ export const commandsApi = {
       method: "POST",
     }).then((r) => ({ taskId: r.task_id ?? r.taskId ?? "" })),
   pause: () => http<{ ok: boolean }>("/api/commands/pause", { method: "POST" }),
-  resume: () =>
-    http<{ ok: boolean }>("/api/commands/resume", { method: "POST" }),
+  resume: (reason = "manual_resume") =>
+    http<{ state?: string; ok?: boolean }>("/api/commands/resume", {
+      method: "POST",
+      body: JSON.stringify({ reason, confirmation: "RESUME" }),
+    }),
+  killSwitch: () =>
+    http<WireKillSwitch>("/api/commands/kill-switch").then(fromWireKillSwitch),
+  emergencyStop: (reason = "manual") =>
+    http<WireEmergencyStopAccepted>("/api/commands/emergency-stop", {
+      method: "POST",
+      body: JSON.stringify({
+        confirmation: "EMERGENCY STOP",
+        reason,
+        cancel_open_orders: true,
+      }),
+    }).then((r) => ({
+      taskId: String(r.task_id),
+      engine: "paused" as const,
+    })),
 };
+
+export const tasksApi = {
+  get: (taskId: string) =>
+    http<WireTaskStatus>(`/api/tasks/${taskId}`).then(fromWireTaskStatus),
+};
+
+export const healthApi = {
+  get: () => http<WireHealth>("/api/health").then(fromWireHealth),
+};
+
+export const engineApi = {
+  heartbeat: () =>
+    http<WireEngineHeartbeat>("/api/engine/heartbeat", { signal: AbortSignal.timeout(8_000) }).then(fromWireEngineHeartbeat),
+};
+
+export type { RiskLimits };

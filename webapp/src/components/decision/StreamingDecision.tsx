@@ -21,10 +21,12 @@ export function StreamingDecision({
   d,
   variant,
   motion = true,
+  paused = false,
 }: {
   d: Decision;
   variant: CardVariant;
   motion?: boolean;
+  paused?: boolean;
 }) {
   const [stage, setStage] = useState(motion ? -1 : 99);
   const [done, setDone] = useState(!motion);
@@ -98,7 +100,7 @@ export function StreamingDecision({
             </span>
           </div>
           <div className="font-mono text-xs text-fg-3">
-            {d.symbol} · {d.timeframe} · 实时推理中…
+            {d.symbol} · {d.timeframe} · {paused ? "引擎已暂停" : "实时推理中…"}
           </div>
         </div>
       </div>

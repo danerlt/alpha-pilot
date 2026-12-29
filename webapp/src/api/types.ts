@@ -3,6 +3,25 @@
  * 差距接口契约见 AlphaPilot Design System/handoff/03_API_差距与新增接口.md。
  * mock 与真实后端共用同一套类型，后端就绪后切 VITE_API_BASE_URL 即可。
  */
+import type {
+  AssetClass,
+  CloseReason,
+  CloseState,
+  MarginMode,
+  MarketType,
+  OrderIntent,
+  PositionSide,
+} from "@/lib/market";
+
+export type {
+  AssetClass,
+  CloseReason,
+  CloseState,
+  MarginMode,
+  MarketType,
+  OrderIntent,
+  PositionSide,
+};
 
 // ---------- 全局 / 风控 ----------
 export type Regime = "trending_up" | "trending_down" | "ranging" | "chaotic";
@@ -16,7 +35,7 @@ export interface RiskState {
 }
 
 // ---------- AI 决策 ----------
-export type DecisionAction = "OPEN_LONG" | "CLOSE_LONG" | "HOLD";
+export type DecisionAction = "OPEN_LONG" | "CLOSE_LONG" | "OPEN_SHORT" | "CLOSE_SHORT" | "HOLD";
 export type GuardVerdict = "PASS" | "REJECT" | "DEGRADE";
 
 export interface DecisionFeature {
@@ -69,7 +88,7 @@ export interface DecisionProgressEvent {
 export interface Position {
   id: string;
   symbol: string;
-  side: "LONG";
+  side: PositionSide;
   qty: number;
   entry: number;
   mark: number;
@@ -80,9 +99,18 @@ export interface Position {
   tp: number;
   age: string;
   strategy: string;
+  marketType: MarketType;
+  assetClass: AssetClass | null;
+  markPrice: number | null;
+  leverage: number | null;
+  marginMode: MarginMode | null;
+  marginUsdt: number | null;
+  liquidationPrice: number | null;
+  closeState: CloseState;
+  closeReason: CloseReason;
 }
 
-export type OrderStatus = "FILLED" | "WORKING" | "CANCELED";
+export type OrderStatus = "FILLED" | "WORKING" | "PARTIAL" | "CANCELED" | "FAILED";
 export type OrderType = "MARKET" | "LIMIT" | "STOP" | "TAKE_PROFIT";
 
 export interface Order {
@@ -94,13 +122,20 @@ export interface Order {
   qty: number;
   price: number;
   status: OrderStatus;
+  marketType: MarketType;
+  assetClass: AssetClass | null;
+  positionSide: PositionSide | null;
+  reduceOnly: boolean;
+  intent: OrderIntent | null;
+  leverage: number | null;
+  filledQuantity: number;
 }
 
 export interface Trade {
   id: string;
   ts: string;
   symbol: string;
-  action: "OPEN_LONG" | "CLOSE_LONG";
+  action: "OPEN_LONG" | "CLOSE_LONG" | "OPEN_SHORT" | "CLOSE_SHORT";
   qty: number;
   entry: number;
   exit?: number;
@@ -108,6 +143,11 @@ export interface Trade {
   pnlPct?: number;
   exitType?: "TP" | "SL" | "MANUAL" | "AI";
   strategy: string;
+  marketType: MarketType;
+  assetClass: AssetClass | null;
+  positionSide: PositionSide;
+  leverage: number | null;
+  fundingPnl: number | null;
 }
 
 // ---------- 守卫预检（handoff/03 §3.2） ----------
@@ -126,15 +166,26 @@ export interface PrecheckResult {
 
 export interface OrderTicketPayload {
   symbol: string;
+  marketType: MarketType;
   side: "BUY" | "SELL";
+  intent: OrderIntent;
   type: "MARKET" | "LIMIT" | "STOP";
   qty: number;
   price?: number;
   sl?: number;
   tp?: number;
+  leverage?: number;
+  marginMode?: MarginMode;
   reduceOnly: boolean;
   /** 人工覆盖的守卫失败项 key 列表（服务端按 allowlist 交集裁决，物理项与缺 SL 铁律不可覆盖） */
   overrideChecks?: string[];
+}
+
+export interface OrderCancelResult {
+  orderId: string;
+  status: string;
+  filledQuantity: number;
+  message: string | null;
 }
 
 // ---------- 账户 ----------
@@ -168,6 +219,9 @@ export interface MarketSymbol {
   volume24h: number;
   hasPosition: boolean;
   regime: Regime;
+  assetClass: AssetClass | null;
+  marketType: MarketType;
+  status: string | null;
 }
 
 export interface Kline {
@@ -181,13 +235,15 @@ export interface Kline {
 
 export interface Ticker {
   symbol: string;
+  marketType: MarketType;
+  lastPrice: number;
   high24h: number;
   low24h: number;
   volume24h: number;
-  markPrice: number;
-  indexPrice: number;
-  fundingRate: number;
-  openInterest: number;
+  markPrice: number | null;
+  indexPrice: number | null;
+  fundingRate: number | null;
+  openInterest: number | null;
   nextFundingIn: string;
 }
 
@@ -274,6 +330,85 @@ export interface HardLimit {
   label: string;
   value: string;
   desc: string;
+}
+
+export interface RiskLimits {
+  maxPositionSizePct: number;
+  maxDailyLossPct: number;
+  maxConsecutiveLosses: number;
+  maxSingleRiskPct: number;
+  minRrRatio: number | null;
+  slAtrMinMult: number | null;
+  slAtrMaxMult: number | null;
+  maxLeverageCrypto: number | null;
+  maxLeverageStockToken: number | null;
+  marginModeDefault: MarginMode | null;
+  maxFuturesMarginPct: number | null;
+  maxFuturesGrossExposurePct: number | null;
+}
+
+export interface RiskLimitChange {
+  key: keyof RiskLimits;
+  wireKey: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface EmergencyStopAccepted {
+  taskId: string;
+  engine: "paused";
+}
+
+export interface EmergencyStopStepItem {
+  id?: string | number;
+  symbol?: string;
+  reason?: string;
+  message?: string;
+}
+
+export interface EmergencyStopResult {
+  engine: "paused" | string;
+  cancelOrders: { ok: EmergencyStopStepItem[]; failed: EmergencyStopStepItem[] };
+  closePositions: { ok: EmergencyStopStepItem[]; failed: EmergencyStopStepItem[] };
+  status: "completed" | "partial" | string;
+}
+
+export interface EngineStatus {
+  state: "active" | "paused" | string;
+}
+
+export interface HealthStatus {
+  status: string;
+  tradingMode: string | null;
+  version: string | null;
+}
+
+export type EngineHeartbeatStatus = "available" | "unavailable" | "starting";
+
+export interface LoopHeartbeat {
+  lastOkAt: string | null;
+  intervalSeconds: number;
+  staleAfterSeconds: number;
+  ageSeconds: number | null;
+  stale: boolean;
+}
+
+export interface EngineHeartbeat {
+  tradingMode: string;
+  engineStatus: EngineHeartbeatStatus;
+  checkedAt: string;
+  positionMonitor: LoopHeartbeat;
+  strategyLoop: LoopHeartbeat & { lastResult: string | null };
+  unavailableReasons: string[];
+  graceStartedAt: string;
+}
+
+export interface TaskStatus {
+  taskId: string;
+  status: string;
+  result: EmergencyStopResult | null;
+  errorMessage: string | null;
 }
 
 export interface SymbolConfig {

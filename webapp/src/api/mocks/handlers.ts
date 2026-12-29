@@ -10,14 +10,32 @@ import * as wire from "./wireMocks";
 /** 后端 ManualOrderCreate wire 形状（precheck / 下单入参） */
 interface WireOrderBody {
   symbol: string;
+  market_type?: string | null;
   side: "BUY" | "SELL";
+  intent?: string | null;
   type: string;
   qty: number;
   price?: number | null;
   sl?: number | null;
   tp?: number | null;
+  leverage?: number | null;
+  margin_mode?: string | null;
   reduce_only: boolean;
 }
+
+function fail(code: string, message: string) {
+  return HttpResponse.json({
+    success: false,
+    code,
+    message,
+    data: null,
+    request_id: "mock",
+  });
+}
+
+const engineState = { state: "active" as "active" | "paused" };
+const cancelledOrderIds = new Set<string>();
+const emergencyTasks = new Map<string, Record<string, unknown>>();
 
 function ok(data: unknown) {
   return HttpResponse.json({
@@ -119,16 +137,43 @@ export const handlers = [
     }
     return ok({ position_id: params.id, stop_loss: body.stop_loss, take_profit: body.take_profit });
   }),
-  http.get("/api/orders", async () => {
+  http.get("/api/orders", async ({ request }) => {
     await delay(LATENCY);
-    return ok(mock.mockOrders.map(wire.toWireOrder));
+    const marketType = new URL(request.url).searchParams.get("market_type");
+    const rows = mock.mockOrders.filter((o) => !marketType || o.marketType === marketType);
+    return ok(rows.map(wire.toWireOrder));
+  }),
+  http.post("/api/orders/:id/cancel", async ({ params, request }) => {
+    await delay(280);
+    const body = (await request.json()) as { confirmation?: string; reason?: string };
+    if (body.confirmation !== "CANCEL ORDER") {
+      return fail("400002", "撤单确认口令不正确");
+    }
+    const id = String(params.id);
+    const order = mock.mockOrders.find((o) => String(Number(o.id.replace(/\D/g, "")) || 1) === id);
+    if (!order) return fail("400005", "订单不存在，无法撤销");
+    if (order.status === "FILLED") return fail("600018", "订单已成交，无法撤销");
+    if (order.status === "FAILED") return fail("600018", "订单已失败，无法撤销");
+    if (order.status === "CANCELED" || cancelledOrderIds.has(id)) {
+      return ok({ order_id: Number(id), status: "cancelled", filled_quantity: order.filledQuantity, message: null });
+    }
+    order.status = "CANCELED";
+    cancelledOrderIds.add(id);
+    const protective = order.type === "STOP" || order.type === "TAKE_PROFIT";
+    return ok({
+      order_id: Number(id),
+      status: "cancelled",
+      filled_quantity: order.filledQuantity,
+      message: protective ? "已撤销止损/止盈类条件单，该持仓将失去对应保护" : null,
+    });
   }),
   http.post("/api/orders/precheck", async ({ request }) => {
     await delay(350);
     const payload = (await request.json()) as WireOrderBody;
+    if (!payload.market_type) return fail("600011", "手动下单必须指定 market_type");
     const price = payload.price ?? 68863;
     const notional = payload.qty * price;
-    const isReduce = payload.reduce_only || payload.side === "SELL";
+    const isReduce = payload.reduce_only || payload.intent === "CLOSE_LONG" || payload.intent === "CLOSE_SHORT" || payload.intent === "REDUCE";
     // 盈亏比 (仅在止损止盈都填时才可评估)
     const rr = (() => {
       if (payload.sl == null || payload.tp == null) return null;
@@ -166,7 +211,19 @@ export const handlers = [
         check: "sl_distance",
         pass: payload.sl != null || isReduce,
         note: payload.sl != null || isReduce ? "止损距离合理" : "no sl/atr",
-        category: "soft",
+        category: payload.market_type !== "SPOT" && !isReduce ? "physical" : "soft",
+      },
+      {
+        check: "asset_scope",
+        pass: true,
+        note: `${payload.market_type} 在第一阶段范围内`,
+        category: "physical",
+      },
+      {
+        check: "leverage_cap",
+        pass: payload.market_type === "SPOT" || (payload.leverage ?? 3) <= 5,
+        note: payload.market_type === "SPOT" ? "现货无杠杆" : `杠杆 ${payload.leverage ?? 3}x 未超上限`,
+        category: "physical",
       },
       {
         check: "rr_ratio",
@@ -191,6 +248,7 @@ export const handlers = [
   http.post("/api/orders", async ({ request }) => {
     await delay(500);
     const payload = (await request.json()) as WireOrderBody;
+    if (!payload.market_type) return fail("600011", "手动下单必须指定 market_type");
     mock.mockOrders.unshift({
       id: `o_m${mock.mockOrders.length + 1}`,
       ts: "刚刚",
@@ -200,6 +258,13 @@ export const handlers = [
       qty: payload.qty,
       price: payload.price ?? 0,
       status: payload.type === "MARKET" ? "FILLED" : "WORKING",
+      marketType: (payload.market_type as (typeof mock.mockOrders)[0]["marketType"]) ?? "SPOT",
+      assetClass: "CRYPTO",
+      positionSide: payload.intent === "OPEN_SHORT" || payload.intent === "CLOSE_SHORT" ? "SHORT" : "LONG",
+      reduceOnly: payload.reduce_only,
+      intent: (payload.intent as (typeof mock.mockOrders)[0]["intent"]) ?? null,
+      leverage: payload.market_type === "SPOT" ? null : payload.leverage ?? 3,
+      filledQuantity: payload.type === "MARKET" ? payload.qty : 0,
     });
     return ok({
       order_id: mock.mockOrders.length,
@@ -241,12 +306,17 @@ export const handlers = [
     const url = new URL(request.url);
     const symbol = url.searchParams.get("symbol") ?? "BTCUSDT";
     const limit = Number(url.searchParams.get("limit") ?? 180);
-    return ok(mock.genKlines(symbol, limit).map(wire.toWireKline));
+    const marketType = url.searchParams.get("market_type") ?? "SPOT";
+    return ok(mock.genKlines(symbol, limit, marketType).map(wire.toWireKline));
   }),
   http.get("/api/market/ticker", async ({ request }) => {
     await delay(LATENCY);
-    const symbol = new URL(request.url).searchParams.get("symbol") ?? "BTCUSDT";
-    return ok(wire.toWireTicker(mock.genTicker(symbol)));
+    const url = new URL(request.url);
+    const symbol = url.searchParams.get("symbol") ?? "BTCUSDT";
+    const marketType = (url.searchParams.get("market_type") ?? "SPOT") as "SPOT" | "USDM_PERP" | "USDM_DELIVERY";
+    const ticker = wire.toWireTicker(mock.genTicker(symbol, marketType));
+    const { market_type: _ignored, ...withoutMarketType } = ticker;
+    return ok(withoutMarketType);
   }),
   // 盘口/逐笔走 /ws/market（marketStream.ts 的 mock 分支），无 REST 端点
 
@@ -279,6 +349,19 @@ export const handlers = [
   }),
   http.get("/api/risk/limits", async () => {
     await delay(LATENCY);
+    return ok({ ...wire.wireRiskLimits });
+  }),
+  http.post("/api/risk/limits", async ({ request }) => {
+    await delay(280);
+    const body = (await request.json()) as {
+      confirmation?: string;
+      changes?: Record<string, number | string>;
+      reason?: string;
+    };
+    if (body.confirmation !== "UPDATE RISK LIMITS") {
+      return fail("600019", "硬风控修改缺少确认");
+    }
+    Object.assign(wire.wireRiskLimits, body.changes ?? {});
     return ok({ ...wire.wireRiskLimits });
   }),
   http.get("/api/admin/symbols", async () => {
@@ -549,7 +632,42 @@ export const handlers = [
     return ok({ ...settingsState.notify });
   }),
 
-  // ---------- 命令 ----------
+  // ---------- 命令 / 任务 / 健康 ----------
+  http.get("/api/health", async () => {
+    await delay(80);
+    return ok({ status: "ok", trading_mode: "testnet", version: "0.1.0" });
+  }),
+  http.get("/api/engine/heartbeat", async () => {
+    await delay(80);
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    return ok({
+      trading_mode: "testnet",
+      engine_status: "available",
+      checked_at: iso(now),
+      position_monitor: {
+        last_ok_at: iso(now - 5_000),
+        interval_seconds: 10,
+        stale_after_seconds: 30,
+        age_seconds: 5,
+        stale: false,
+      },
+      strategy_loop: {
+        last_ok_at: iso(now - 600_000),
+        interval_seconds: 900,
+        stale_after_seconds: 1920,
+        age_seconds: 600,
+        stale: false,
+        last_result: engineState.state === "paused" ? "skipped_paused" : "ran",
+      },
+      unavailable_reasons: [],
+      grace_started_at: iso(now - 3_600_000),
+    });
+  }),
+  http.get("/api/commands/kill-switch", async () => {
+    await delay(80);
+    return ok({ state: engineState.state });
+  }),
   http.post("/api/commands/close-all", async () => {
     await delay(600);
     mock.mockPositions.splice(0, mock.mockPositions.length);
@@ -557,10 +675,63 @@ export const handlers = [
   }),
   http.post("/api/commands/pause", async () => {
     await delay(300);
+    engineState.state = "paused";
     return ok({ ok: true });
   }),
-  http.post("/api/commands/resume", async () => {
+  http.post("/api/commands/resume", async ({ request }) => {
     await delay(300);
-    return ok({ ok: true });
+    const body = (await request.json()) as { confirmation?: string; reason?: string };
+    if (body.confirmation !== "RESUME") {
+      return fail("400002", "must confirm with 'RESUME'");
+    }
+    engineState.state = "active";
+    return ok({ state: "active" });
+  }),
+  http.post("/api/commands/emergency-stop", async ({ request }) => {
+    await delay(350);
+    const body = (await request.json()) as {
+      confirmation?: string;
+      reason?: string;
+      cancel_open_orders?: unknown;
+    };
+    if (body.confirmation !== "EMERGENCY STOP") {
+      return fail("400002", "急停确认口令不正确");
+    }
+    if (typeof body.cancel_open_orders !== "boolean") {
+      return fail("400002", "cancel_open_orders 必须为布尔值");
+    }
+    engineState.state = "paused";
+    const taskId = `task_estop_${emergencyTasks.size + 1}`;
+    const cancelOk = body.cancel_open_orders
+      ? mock.mockOrders
+          .filter((o) => o.status === "WORKING" || o.status === "PARTIAL")
+          .map((o) => ({ id: o.id, symbol: o.symbol }))
+      : [];
+    if (body.cancel_open_orders) {
+      mock.mockOrders.forEach((o) => {
+        if (o.status === "WORKING" || o.status === "PARTIAL") o.status = "CANCELED";
+      });
+    }
+    const closeOk = mock.mockPositions.map((p) => ({ id: p.id, symbol: p.symbol }));
+    mock.mockPositions.splice(0, mock.mockPositions.length);
+    emergencyTasks.set(taskId, {
+      engine: "paused",
+      cancel_orders: { ok: cancelOk, failed: [] },
+      close_positions: { ok: closeOk, failed: [] },
+      status: "completed",
+    });
+    return ok({ task_id: taskId, engine: "paused" });
+  }),
+  http.get("/api/tasks/:taskId", async ({ params }) => {
+    await delay(200);
+    const result = emergencyTasks.get(String(params.taskId));
+    if (!result) return fail("400005", "任务不存在");
+    return ok({
+      id: params.taskId,
+      task_id: params.taskId,
+      status: result.status,
+      result,
+      ...result,
+    });
   }),
 ];

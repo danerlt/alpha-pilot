@@ -82,6 +82,16 @@ export function toWirePosition(p: Position): WirePosition {
     opened_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     strategy_mode: p.strategy,
     position_pct: p.marginPct,
+    side: p.side,
+    market_type: p.marketType,
+    asset_class: p.assetClass,
+    mark_price: p.markPrice,
+    leverage: p.leverage,
+    margin_mode: p.marginMode,
+    margin_usdt: p.marginUsdt,
+    liquidation_price: p.liquidationPrice,
+    close_state: p.closeState,
+    close_reason: p.closeReason,
   } as WirePosition;
 }
 
@@ -99,6 +109,11 @@ export function toWireTrade(t: Trade): WireTrade {
     opened_at: new Date(Date.now() - 5 * 3_600_000).toISOString(),
     closed_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
     holding_seconds: 7200,
+    market_type: t.marketType,
+    asset_class: t.assetClass,
+    position_side: t.positionSide,
+    leverage: t.leverage,
+    funding_pnl: t.fundingPnl,
   } as WireTrade;
 }
 
@@ -160,6 +175,9 @@ export function toWireMarketSymbol(s: MarketSymbol): WireMarketSymbol {
     quote_volume_24h: s.volume24h,
     has_position: s.hasPosition,
     regime: s.regime,
+    asset_class: s.assetClass,
+    market_type: s.marketType,
+    status: s.status,
   };
 }
 
@@ -177,7 +195,7 @@ export function toWireKline(k: Kline): WireKline {
 export function toWireTicker(t: Ticker): WireTicker {
   return {
     symbol: t.symbol,
-    last_price: t.markPrice,
+    last_price: t.lastPrice,
     price_change_pct: null,
     high_24h: t.high24h,
     low_24h: t.low24h,
@@ -186,8 +204,9 @@ export function toWireTicker(t: Ticker): WireTicker {
     mark_price: t.markPrice,
     index_price: t.indexPrice,
     funding_rate: t.fundingRate,
-    next_funding_time: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+    next_funding_time: t.marketType === "SPOT" ? null : new Date(Date.now() + 3 * 3_600_000).toISOString(),
     open_interest: t.openInterest,
+    market_type: t.marketType,
   };
 }
 
@@ -197,7 +216,7 @@ export function toWireOrder(o: Order): WireOrder {
     symbol: o.symbol,
     side: o.side,
     order_type: o.type,
-    status: o.status,
+    status: o.status === "PARTIAL" ? "partially_filled" : o.status === "FAILED" ? "failed" : o.status === "WORKING" ? "pending" : o.status === "CANCELED" ? "cancelled" : "filled",
     quantity: o.qty,
     price: o.price,
     avg_fill_price: o.status === "FILLED" ? o.price : null,
@@ -206,6 +225,13 @@ export function toWireOrder(o: Order): WireOrder {
     ai_decision_id: null,
     submitted_at: isoToday(o.ts.includes(":") ? o.ts : "14:23:09"),
     filled_at: o.status === "FILLED" ? isoToday("14:23:09") : null,
+    market_type: o.marketType,
+    asset_class: o.assetClass,
+    position_side: o.positionSide,
+    reduce_only: o.reduceOnly,
+    intent: o.intent,
+    leverage: o.leverage,
+    filled_quantity: o.filledQuantity,
   } as WireOrder;
 }
 
@@ -227,13 +253,18 @@ export function toWireCatchup(events: EventItem[]): WireCatchup {
 }
 
 export const wireRiskLimits: WireRiskLimits = {
-  max_position_size_pct: 20,
-  max_daily_loss_pct: 3,
+  max_position_size_pct: 0.2,
+  max_daily_loss_pct: 0.03,
   max_consecutive_losses: 3,
-  max_single_risk_pct: 1,
+  max_single_risk_pct: 0.01,
   min_rr_ratio: 1.5,
   sl_atr_min_mult: 1.0,
   sl_atr_max_mult: 3.0,
+  max_leverage_crypto: 5,
+  max_leverage_stock_token: 3,
+  margin_mode_default: "ISOLATED",
+  max_futures_margin_pct: 0.15,
+  max_futures_gross_exposure_pct: 0.5,
 };
 
 export function toWirePerfSummary(): WirePerfSummary {
