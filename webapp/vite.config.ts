@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => ({
         : undefined,
   },
   test: {
-    environment: "jsdom",
+    environment: "./src/test/jsdomNodeAbort.ts",
     setupFiles: ["./src/test/setup.ts"],
     globals: false,
   },
