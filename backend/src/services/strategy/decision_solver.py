@@ -73,6 +73,8 @@ class DecisionSolver:
         timeframe: str,
         factor_snapshot_id: int | None,
         source: str = "ai_trader",
+        market_type: str = "SPOT",
+        asset_class: str | None = None,
     ) -> tuple[DecisionProposal, int]:
         """Returns (proposal, ai_decisions_id). Never raises on normal
         error paths — fall back to HOLD and record the reason."""
@@ -92,7 +94,7 @@ class DecisionSolver:
             # Action gate — DecisionProposal's Literal would reject anyway,
             # but check here first so we can attribute the failure cleanly.
             action = data.get("action")
-            if action not in {"OPEN_LONG", "CLOSE_LONG", "HOLD"}:
+            if action not in {"OPEN_LONG", "CLOSE_LONG", "OPEN_SHORT", "CLOSE_SHORT", "HOLD"}:
                 raise ValueError(f"invalid action: {action!r}")
 
             # Non-HOLD must supply stop_loss.
@@ -117,6 +119,10 @@ class DecisionSolver:
                 stop_loss=data.get("stop_loss"),
                 take_profit=data.get("take_profit"),
                 position_size_pct=size,
+                market_type=market_type or data.get("market_type") or "SPOT",
+                asset_class=asset_class or data.get("asset_class"),
+                leverage=data.get("leverage"),
+                margin_mode=data.get("margin_mode"),
                 strategy_mode=data.get("strategy_mode", "ai_trend"),
                 reasoning=data.get("reasoning", []) or [],
                 risk_note=data.get("risk_note"),
@@ -143,6 +149,8 @@ class DecisionSolver:
                 reason=fallback_reason,
                 factor_snapshot_id=factor_snapshot_id,
             )
+            proposal.market_type = market_type or "SPOT"
+            proposal.asset_class = asset_class
             proposal.prompt_template_id = prompt_bundle.template_id
             proposal.source = source
             if llm_result is not None:
@@ -175,6 +183,9 @@ class DecisionSolver:
             latency_ms=llm_result.latency_ms if llm_result else None,
             source=source,
             factor_snapshot_id=factor_snapshot_id,
+            market_type=proposal.market_type,
+            asset_class=proposal.asset_class,
+            leverage=proposal.leverage,
         )
         self._session.add(decision_row)
         self._session.flush()

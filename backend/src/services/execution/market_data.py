@@ -43,9 +43,13 @@ class MarketDataService:
         timeframe: str,
         trace_id: str,
         limit: int = 300,
+        market_type: str = "SPOT",
     ) -> int:
         """拉 limit 根 K 线 → delete-and-insert → 发 CandleClosed 事件。返回写入行数。"""
-        klines = self._adapter.get_klines(symbol, timeframe, limit=limit)
+        try:
+            klines = self._adapter.get_klines(symbol, timeframe, limit=limit, market_type=market_type)
+        except TypeError:
+            klines = self._adapter.get_klines(symbol, timeframe, limit=limit)
         if not klines:
             logger.warning("no klines returned for %s %s", symbol, timeframe)
             return 0
@@ -58,6 +62,7 @@ class MarketDataService:
                 Candle.trading_mode == trading_mode,
                 Candle.symbol == symbol,
                 Candle.timeframe == timeframe,
+                Candle.market_type == market_type,
                 Candle.open_time.in_(open_times),
             )
         )
@@ -68,6 +73,7 @@ class MarketDataService:
                 trading_mode=trading_mode,
                 symbol=symbol,
                 timeframe=timeframe,
+                market_type=market_type,
                 open_time=k.open_time,
                 open=k.open,
                 high=k.high,

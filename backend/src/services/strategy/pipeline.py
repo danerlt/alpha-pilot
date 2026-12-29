@@ -54,6 +54,8 @@ class PipelineInput:
     atr: float  # needed by ReviewCritic
     experience_limit: int = 5
     source: str = "ai_trader"  # "shadow" = 实验室影子链 (不下单)
+    market_type: str = "SPOT"
+    asset_class: str | None = None
 
 
 class AITraderPipeline:
@@ -130,7 +132,12 @@ class AITraderPipeline:
             timeframe=inp.timeframe,
             factor_snapshot_id=inp.factor_snapshot_id,
             source=inp.source,
+            market_type=inp.market_type,
+            asset_class=inp.asset_class,
         )
+        proposal.market_type = inp.market_type
+        if inp.asset_class:
+            proposal.asset_class = inp.asset_class
 
         # If the solver already fell back, skip review — HOLD is HOLD.
         if proposal.is_fallback:

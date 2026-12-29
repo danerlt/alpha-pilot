@@ -161,7 +161,6 @@ async def test_update_runtime_config_persists_and_refreshes(monkeypatch):
                     "trading_mode": "mainnet",
                     "binance_mainnet_api_key": "new-main-key",
                     "binance_mainnet_api_secret": "new-main-secret",
-                    "max_daily_loss_pct": 0.05,
                 },
             )
     finally:
@@ -172,7 +171,6 @@ async def test_update_runtime_config_persists_and_refreshes(monkeypatch):
     assert ("runtime.trading_mode", "mainnet", "当前运行模式") in updates
     assert ("binance.mainnet.api_key", "new-main-key", "Binance Mainnet API Key") in updates
     assert ("binance.mainnet.api_secret", "new-main-secret", "Binance Mainnet API Secret") in updates
-    assert ("risk.max_daily_loss_pct", 0.05, "最大日亏损比例") in updates
     assert refresh_calls == [("test-key", "testnet")]
     data = response.json()["data"]
     assert data["trading_mode"] == "mainnet"

@@ -9,10 +9,12 @@ from src.models.base import Base, TradingModeMixin
 from src.models.candle import Candle
 from src.models.decision import AIDecision
 from src.models.decision_review import DecisionReview
+from src.models.engine_heartbeat import EngineHeartbeat
 from src.models.event_store import EventInbox, EventOutbox
 from src.models.experience import ExperienceRecord
 from src.models.experience_v2 import ExperienceSummary, ExperienceV2
 from src.models.factor import FactorCandidate, FactorDefinition, FactorSnapshot
+from src.models.funding_payment import FundingPayment
 from src.models.indicator import IndicatorSnapshot
 from src.models.lab_candidate import LabCandidate
 from src.models.ops_diagnosis import OpsDiagnosis
@@ -43,6 +45,7 @@ __all__ = [
     "AuditLog",
     "Candle",
     "DailyReport",
+    "EngineHeartbeat",
     "DecisionReview",
     "EventInbox",
     "EventOutbox",
@@ -52,6 +55,7 @@ __all__ = [
     "FactorCandidate",
     "FactorDefinition",
     "FactorSnapshot",
+    "FundingPayment",
     "IndicatorSnapshot",
     "OpsDiagnosis",
     "Order",

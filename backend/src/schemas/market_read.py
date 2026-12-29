@@ -36,3 +36,6 @@ class MarketSymbolRead(BaseModel):
     quote_volume_24h: float | None = None
     has_position: bool
     regime: str | None = None
+    asset_class: str | None = None
+    market_type: str = "SPOT"
+    status: str | None = None

@@ -53,6 +53,9 @@ def list_decisions(
             "risk_note": d.risk_note,
             "is_fallback": d.is_fallback,
             "decided_at": d.decided_at.isoformat(),
+            "market_type": d.market_type,
+            "asset_class": d.asset_class,
+            "leverage": float(d.leverage) if d.leverage is not None else None,
         }
         for d in rows
     ]

@@ -108,7 +108,7 @@ async def test_runtime_config_update_allows_admin(monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.post(
                 "/api/config/runtime",
-                json={"trading_mode": "testnet", "max_consecutive_losses": 4},
+                json={"trading_mode": "testnet"},
             )
     finally:
         app.dependency_overrides.clear()
@@ -116,5 +116,4 @@ async def test_runtime_config_update_allows_admin(monkeypatch):
     assert response.status_code == 200
     assert db.committed is True
     assert ("runtime.trading_mode", "testnet", "当前运行模式") in updates
-    assert ("risk.max_consecutive_losses", 4, "连续亏损熔断笔数") in updates
     assert refresh_calls == [("test-key", "testnet")]

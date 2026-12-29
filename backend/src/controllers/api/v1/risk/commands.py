@@ -21,13 +21,15 @@ from src.common.api_response import api_response
 from src.common.exception.errors import DBException, ParamsException
 from src.common.response.response_code import ErrorCode
 from src.configs.app_configs import get_settings
-from src.controllers.dependencies import get_adapter, require_admin
+from src.controllers.dependencies import get_adapter
 from src.db.session import get_db
 from src.schemas.command import (
     CloseAllCreate,
     ClosePositionCreate,
+    EmergencyStopCreate,
     PauseCreate,
     ResolveBreakerCreate,
+    ResumeCreate,
 )
 from src.services.events.outbox import OutboxWriter
 from src.services.manual_ops import ManualOpsService
@@ -67,9 +69,12 @@ def close_position(
     current_admin=Depends(require_permission("trade.manual_order")),
 ):
     svc = ManualOpsService(db, _adapter(), outbox=OutboxWriter())
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
     trade = svc.manual_close_position(
         position_id=position_id, reason=body.reason,
         operator_user_id=current_admin.id,
+        trading_mode=mode, quantity=body.quantity,
     )
     db.commit()
     if trade is None:
@@ -91,17 +96,50 @@ def close_all(
     """
     if body.confirmation != "CLOSE ALL":
         raise ParamsException("must confirm with 'CLOSE ALL'")
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
+    if body.trading_mode and body.trading_mode != mode:
+        raise ParamsException("请求不能指定另一个 trading_mode")
     task_id = get_task_dispatcher().enqueue(
         "MANUAL_CLOSE_ALL",
         {
             "account_id": body.account_id,
-            "trading_mode": body.trading_mode,
+            "trading_mode": mode,
             "reason": body.reason,
             "operator_user_id": current_admin.id,
         },
-        trading_mode=body.trading_mode,
+        trading_mode=mode,
     )
     return {"task_id": task_id, "status": "queued"}
+
+
+@router.post("/emergency-stop")
+@api_response()
+def emergency_stop(
+    body: EmergencyStopCreate,
+    db: Session = Depends(get_db),
+    current_admin=Depends(require_permission("system.emergency_stop")),
+):
+    """原子急停: 先同步暂停引擎, 再入队撤单/平仓。cancel_open_orders 必填。"""
+    if body.confirmation != "EMERGENCY STOP":
+        raise ParamsException("must confirm with 'EMERGENCY STOP'")
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
+    KillSwitchService(db).pause(operator_user_id=current_admin.id, reason=f"emergency_stop:{body.reason}")
+    _publish_risk_state(db, trace=f"emergency_stop:{current_admin.id}")
+    db.commit()
+    task_id = get_task_dispatcher().enqueue(
+        "EMERGENCY_STOP",
+        {
+            "account_id": 1,
+            "trading_mode": mode,
+            "reason": body.reason,
+            "cancel_open_orders": body.cancel_open_orders,
+            "operator_user_id": current_admin.id,
+        },
+        trading_mode=mode,
+    )
+    return {"task_id": str(task_id), "engine": "paused"}
 
 
 @router.post("/resolve-breaker/{event_id}")
@@ -142,10 +180,12 @@ def pause(
 @router.post("/resume")
 @api_response()
 def resume(
-    body: PauseCreate,
+    body: ResumeCreate,
     db: Session = Depends(get_db),
     current_admin=Depends(require_permission("trade.engine_toggle")),
 ):
+    if body.confirmation != "RESUME":
+        raise ParamsException("must confirm with 'RESUME'")
     svc = KillSwitchService(db)
     svc.resume(operator_user_id=current_admin.id, reason=body.reason)
     _publish_risk_state(db, trace=f"resume:{current_admin.id}")
@@ -157,6 +197,6 @@ def resume(
 @api_response()
 def kill_switch_state(
     db: Session = Depends(get_db),
-    current_admin=Depends(require_admin),
+    current_user=Depends(require_permission("trade.engine_toggle")),
 ):
     return {"state": KillSwitchService(db).state()}

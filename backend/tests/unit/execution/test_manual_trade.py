@@ -41,6 +41,12 @@ def session():
             total_balance_usdt=10_000.0, available_balance_usdt=10_000.0,
             unrealized_pnl=0, daily_pnl=0, daily_pnl_pct=0,
         ))
+        from src.models.symbol_config import SymbolConfig
+        s.add(SymbolConfig(
+            symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol="BTCUSDT",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+        ))
         s.commit()
         yield s
 
@@ -69,6 +75,13 @@ class _StubAdapter(ExchangeAdapter):
     def get_balance(self, asset: str) -> float:
         return 10_000.0
 
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT"):
+        from src.core.exchange.types import ExchangeFilters
+        return ExchangeFilters(
+            symbol=symbol, market_type=market_type, status="TRADING",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5.0,
+        )
+
     @property
     def trading_mode(self):
         return "testnet"
@@ -79,6 +92,7 @@ def _buy(**kw) -> ManualOrderCreate:
     defaults = dict(
         symbol="BTCUSDT", side="BUY", type="MARKET",
         qty=0.02, sl=49_900.0, tp=50_500.0, reduce_only=False,
+        market_type="SPOT",
     )
     defaults.update(kw)
     return ManualOrderCreate(**defaults)
@@ -210,10 +224,15 @@ def test_place_order_rejected_writes_nothing(session):
 
 
 def test_place_order_limit_not_supported(session):
-    from src.common.exception.errors import ServiceException
+    from sqlalchemy import select as _select
 
-    with pytest.raises(ServiceException):
-        _place(session, _buy(type="LIMIT", price=49_000.0, client_order_id="c3"))
+    from src.models.order import Order
+
+    out = _place(session, _buy(type="LIMIT", price=50_000.0, sl=49_000.0, tp=52_000.0, client_order_id="c3"))
+    order = session.execute(_select(Order)).scalars().first()
+    assert order is not None
+    # stub 立即 FILLED; 真实挂单路径由 phase1 测试覆盖 NEW 不成交
+    assert out["order_id"] == order.id
 
 
 def test_place_order_halted_buy_rejected(session):

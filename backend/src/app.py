@@ -50,6 +50,25 @@ logger = logging.getLogger("app")
 _scheduler: BackgroundScheduler | None = None
 
 
+async def _periodic_heartbeat_check(interval_seconds: float = 5.0) -> None:
+    """API 进程周期检查调度心跳并落库告警, 不依赖页面或心跳接口被调用。"""
+    from src.services.system.engine_heartbeat import check_and_alert
+
+    loop = asyncio.get_event_loop()
+
+    def _run() -> None:
+        with get_db_session() as db:
+            check_and_alert(db)
+            db.commit()
+
+    while True:
+        try:
+            await loop.run_in_executor(None, _run)
+        except Exception:  # noqa: BLE001
+            logger.warning("periodic heartbeat check failed (non-fatal)", exc_info=True)
+        await asyncio.sleep(interval_seconds)
+
+
 async def _periodic_config_refresh(interval_seconds: float) -> None:
     """API 进程后台任务：每 interval_seconds 从 DB 兜底刷新 runtime 配置（ADR-0001 P1）。
 
@@ -96,6 +115,13 @@ async def lifespan(app: FastAPI):
 
     refresh_runtime_settings_safe(source="api_startup")
 
+    from src.services.system.engine_heartbeat import ensure_grace
+
+    with get_db_session() as db:
+        mode = get_app_config().TRADING_MODE
+        ensure_grace(db, trading_mode=mode.value if hasattr(mode, "value") else str(mode))
+        db.commit()
+
     embed_scheduler = os.getenv("ALPHAPILOT_API_EMBED_SCHEDULER", "0") == "1"
     if embed_scheduler:
         _scheduler = BackgroundScheduler()
@@ -124,6 +150,9 @@ async def lifespan(app: FastAPI):
     ws_task = asyncio.create_task(redis_subscriber(settings.REDIS_URL))
     logger.info("Redis subscriber task started")
 
+    heartbeat_task = asyncio.create_task(_periodic_heartbeat_check(5.0))
+    logger.info("Periodic heartbeat check task started (interval=5s)")
+
     config_refresh_task = asyncio.create_task(
         _periodic_config_refresh(settings.CONFIG_REFRESH_INTERVAL_SECONDS)
     )
@@ -140,7 +169,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    for _task in (ws_task, config_refresh_task, config_sub_task):
+    for _task in (ws_task, heartbeat_task, config_refresh_task, config_sub_task):
         _task.cancel()
         try:
             await _task

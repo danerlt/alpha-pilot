@@ -40,22 +40,29 @@ class MarketQueryService:
         interval: str,
         limit: int,
         account_id: int = 1,
+        market_type: str | None = None,
     ) -> list[dict]:
         if interval not in _INTERVAL_SECONDS:
             raise ParamsException(
                 f"interval 必须是 {sorted(_INTERVAL_SECONDS)} 之一, got {interval!r}"
             )
+        mt = (market_type or "SPOT").upper()
+        if mt not in {"SPOT", "USDM_PERP", "USDM_DELIVERY"}:
+            raise ParamsException(f"非法 market_type: {market_type}")
 
         rows = candle_crud.find_latest(
             self._session,
             account_id=account_id, trading_mode=trading_mode,
-            symbol=symbol, timeframe=interval, limit=limit,
+            symbol=symbol, timeframe=interval, limit=limit, market_type=mt,
         )
         if self._db_is_sufficient(rows, interval=interval, limit=limit):
             return [self._candle_to_dict(c) for c in rows]
 
         try:
-            klines = self._adapter.get_klines(symbol, interval, limit=limit)
+            try:
+                klines = self._adapter.get_klines(symbol, interval, limit=limit, market_type=mt)
+            except TypeError:
+                klines = self._adapter.get_klines(symbol, interval, limit=limit)
             return [
                 {
                     "open_time": k.open_time.isoformat(),
@@ -92,10 +99,14 @@ class MarketQueryService:
             "close": float(c.close), "volume": float(c.volume),
         }
 
-    def get_ticker(self, *, symbol: str) -> dict:
-        """24h 统计 + USDT-M 公共指标; 24h 不可用时以现价兜底, 其余字段 None。"""
-        t24 = self._adapter.get_ticker_24h(symbol)
-        fm = self._adapter.get_futures_metrics(symbol)
+    def get_ticker(self, *, symbol: str, market_type: str | None = None) -> dict:
+        """24h 统计 + USDT-M 公共指标; 显式 SPOT 时不返回合约字段。"""
+        mt = market_type or "SPOT"
+        try:
+            t24 = self._adapter.get_ticker_24h(symbol, market_type=mt)
+        except TypeError:
+            t24 = self._adapter.get_ticker_24h(symbol)
+        fm = None if market_type == "SPOT" else self._adapter.get_futures_metrics(symbol)
         if t24 is not None:
             base = {
                 "symbol": t24.symbol,
@@ -107,7 +118,10 @@ class MarketQueryService:
                 "quote_volume_24h": t24.quote_volume_24h,
             }
         else:
-            ticker = self._adapter.get_ticker(symbol)
+            try:
+                ticker = self._adapter.get_ticker(symbol, market_type=mt)
+            except TypeError:
+                ticker = self._adapter.get_ticker(symbol)
             base = {
                 "symbol": symbol,
                 "last_price": ticker.price,
@@ -151,5 +165,8 @@ class MarketQueryService:
                 "quote_volume_24h": t24.quote_volume_24h if t24 else None,
                 "has_position": cfg.symbol in open_symbols,
                 "regime": regime_row.regime if regime_row else None,
+                "asset_class": cfg.asset_class,
+                "market_type": cfg.market_type or "SPOT",
+                "status": cfg.status,
             })
         return out

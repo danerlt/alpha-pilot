@@ -22,6 +22,9 @@ class DecisionRead(BaseModel):
     risk_note: str | None = None
     is_fallback: bool
     decided_at: str
+    market_type: str | None = None
+    asset_class: str | None = None
+    leverage: float | None = None
 
 
 class DecisionFeaturesOut(BaseModel):

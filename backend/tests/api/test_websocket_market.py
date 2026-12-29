@@ -35,8 +35,9 @@ def env(monkeypatch):
             password_hash=hash_password("test-password-12345"),
             role="user", status="active",
         ))
-        s.add(SymbolConfig(symbol="BTCUSDT", base_asset="BTC", enabled=True))
-        s.add(SymbolConfig(symbol="OFFUSDT", base_asset="OFF", enabled=False))
+        s.add(SymbolConfig(symbol="BTCUSDT", base_asset="BTC", enabled=True, market_type="SPOT", asset_class="CRYPTO"))
+        s.add(SymbolConfig(symbol="BTCUSDT", base_asset="BTC", enabled=True, market_type="USDM_PERP", asset_class="CRYPTO"))
+        s.add(SymbolConfig(symbol="OFFUSDT", base_asset="OFF", enabled=False, market_type="SPOT"))
         s.commit()
 
     Local = sessionmaker(bind=eng, autocommit=False, autoflush=False)
@@ -45,8 +46,11 @@ def env(monkeypatch):
     monkeypatch.setattr("src.controllers.websocket_market.get_session_factory", lambda: Local)
 
     # 注入假上游 manager (吐一条 ticker 后挂起)
-    async def _fake_upstream(symbol: str):
-        yield _RAW_TICKER
+    async def _fake_upstream(symbol: str, market_type: str = "SPOT"):
+        payload = dict(_RAW_TICKER)
+        payload["data"] = dict(_RAW_TICKER["data"])
+        payload["data"]["c"] = "50000.5" if market_type == "SPOT" else "50111.1"
+        yield payload
         await asyncio.Event().wait()
 
     fake_mgr = MarketStreamManager(
@@ -75,6 +79,16 @@ def test_market_ws_streams_normalized_ticker(env):
         assert msg["type"] == "market.ticker"
         assert msg["symbol"] == "BTCUSDT"
         assert msg["data"]["last_price"] == 50000.5
+
+
+def test_market_ws_splits_spot_and_perp(env):
+    cli = env
+    with cli.websocket_connect(f"/ws/market?token={_token()}&symbol=BTCUSDT&market_type=SPOT") as ws:
+        spot = ws.receive_json()
+        assert spot["data"]["last_price"] == 50000.5
+    with cli.websocket_connect(f"/ws/market?token={_token()}&symbol=BTCUSDT&market_type=USDM_PERP") as ws:
+        perp = ws.receive_json()
+        assert perp["data"]["last_price"] == 50111.1
 
 
 def test_market_ws_rejects_missing_token(env):

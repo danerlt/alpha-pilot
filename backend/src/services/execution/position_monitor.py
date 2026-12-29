@@ -71,7 +71,16 @@ class PositionMonitor:
 
         # 1. 刷新价格 + unrealized_pnl
         for pos in positions:
+            market_type = pos.market_type or "SPOT"
             try:
+                if market_type != "SPOT":
+                    metrics = self._adapter.get_futures_metrics(pos.symbol)
+                    price = float(metrics.mark_price) if metrics and metrics.mark_price else float(self._adapter.get_ticker(pos.symbol, market_type=market_type).price)
+                    pos.mark_price = price
+                else:
+                    ticker = self._adapter.get_ticker(pos.symbol)
+                    price = float(ticker.price)
+            except TypeError:
                 ticker = self._adapter.get_ticker(pos.symbol)
                 price = float(ticker.price)
             except Exception:
@@ -80,8 +89,13 @@ class PositionMonitor:
             pos.current_price = price
             entry = float(pos.entry_price)
             qty = float(pos.quantity)
-            pos.unrealized_pnl = (price - entry) * qty
-            pos.unrealized_pnl_pct = (price - entry) / entry if entry > 0 else 0.0
+            side = pos.position_side or pos.side or "LONG"
+            if side == "SHORT":
+                pos.unrealized_pnl = (entry - price) * qty
+                pos.unrealized_pnl_pct = (entry - price) / entry if entry > 0 else 0.0
+            else:
+                pos.unrealized_pnl = (price - entry) * qty
+                pos.unrealized_pnl_pct = (price - entry) / entry if entry > 0 else 0.0
             out.prices_updated += 1
             self._publish(
                 aggregate_id=pos.id, account_id=account_id,
@@ -102,13 +116,15 @@ class PositionMonitor:
             if cur <= 0:
                 continue
             sl = float(pos.stop_loss)
-            if cur <= sl:
+            side = pos.position_side or pos.side or "LONG"
+            hit = (cur <= sl) if side == "LONG" else (cur >= sl)
+            if hit:
                 self._record_risk_event(
                     account_id, trading_mode, pos.id, pos.symbol,
                     "STOP_LOSS_HIT",
-                    f"price={cur:.4f} <= sl={sl:.4f}",
+                    f"price={cur:.4f} sl={sl:.4f} side={side}",
                 )
-                self._executor.close_long(
+                self._executor.close_position(
                     position=pos, reason="stop_loss",
                     decision_id=None,
                     account_id=account_id, trading_mode=trading_mode,
@@ -123,8 +139,10 @@ class PositionMonitor:
             cur = float(pos.current_price or 0.0)
             if tp is None or cur <= 0:
                 continue
-            if cur >= tp:
-                self._executor.close_long(
+            side = pos.position_side or pos.side or "LONG"
+            hit_tp = (cur >= tp) if side == "LONG" else (cur <= tp)
+            if hit_tp:
+                self._executor.close_position(
                     position=pos, reason="take_profit",
                     decision_id=None,
                     account_id=account_id, trading_mode=trading_mode,

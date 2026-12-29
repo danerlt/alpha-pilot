@@ -81,6 +81,17 @@ def update_runtime_config(
     fernet_key = base_settings.APP_CONFIG_MASTER_KEY
     fernet = build_fernet(fernet_key)
 
+    from src.common.exception.errors import BusinessRuleException
+    from src.common.response.response_code import ErrorCode
+    from src.services.risk.hard_limits import RUNTIME_BLOCKED_HARD_KEYS
+
+    blocked = [k for k in RUNTIME_BLOCKED_HARD_KEYS if getattr(payload, k, None) is not None]
+    if blocked:
+        raise BusinessRuleException(
+            f"硬风控键 {blocked} 不能通过 /api/config/runtime 修改, 请走 POST /api/risk/limits 并确认",
+            ErrorCode.HARD_LIMIT_CONFIRM_REQUIRED,
+        )
+
     update_map: list[tuple[str, Any, str]] = []
     if payload.trading_mode is not None:
         update_map.append((RUNTIME_MODE_KEY, payload.trading_mode.value, "当前运行模式"))
@@ -128,6 +139,10 @@ def update_runtime_config(
         master_key=base_settings.APP_CONFIG_MASTER_KEY,
         default_trading_mode=base_settings.TRADING_MODE,
     )
+    if payload.trading_mode is not None and hasattr(db, "execute"):
+        from src.services.system.engine_heartbeat import ensure_grace
+        ensure_grace(db, trading_mode=payload.trading_mode.value)
+        db.commit()
     # ADR-0001 P2: 广播变更，其它进程订到即重载
     from src.services.system.config_pubsub import publish_config_changed
 

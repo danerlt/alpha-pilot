@@ -15,6 +15,7 @@ from src.controllers.dependencies import get_current_user
 from src.db.session import get_db
 from src.schemas.risk_read import RiskLimitsOut, RiskStateOut
 from src.services.risk.risk_state import RiskStateService
+from src.services.system.permissions import require_permission
 
 router = APIRouter(prefix="/api/risk", tags=["risk"])
 
@@ -40,16 +41,30 @@ def get_risk_limits(
     current_user=Depends(get_current_user),
 ):
     """硬风控阈值只读视图 (联调缺口#7): active RiskProfile + runtime 覆盖生效值。"""
-    from src.cruds.account_entity_crud import risk_profile_crud
+    from src.services.risk.hard_limits import read_limits
 
-    settings = get_settings()
-    profile = risk_profile_crud.find_active(db)
-    return {
-        "max_position_size_pct": float(settings.MAX_POSITION_SIZE_PCT),
-        "max_daily_loss_pct": float(settings.MAX_DAILY_LOSS_PCT),
-        "max_consecutive_losses": int(settings.MAX_CONSECUTIVE_LOSSES),
-        "max_single_risk_pct": float(settings.MAX_SINGLE_RISK_PCT),
-        "min_rr_ratio": float(profile.min_rr_ratio) if profile else None,
-        "sl_atr_min_mult": float(profile.sl_atr_min_mult) if profile else None,
-        "sl_atr_max_mult": float(profile.sl_atr_max_mult) if profile else None,
-    }
+    return read_limits(db)
+
+
+@router.post("/limits", response_model=Response[RiskLimitsOut])
+@api_response()
+def update_risk_limits(
+    body: dict,
+    db: Session = Depends(get_db),
+    current_admin=Depends(require_permission("risk.edit_hard_limits")),
+):
+    """运行期修改硬风控阈值: 必须 confirmation, 写前后值审计。AI 不可调用。"""
+    from src.schemas.risk_read import RiskLimitsUpdate
+    from src.services.risk.hard_limits import update_limits
+
+    parsed = RiskLimitsUpdate.model_validate(body)
+    result = update_limits(
+        db,
+        confirmation=parsed.confirmation,
+        changes=parsed.changes,
+        reason=parsed.reason,
+        operator_user_id=current_admin.id,
+        source="human",
+    )
+    db.commit()
+    return result

@@ -40,6 +40,12 @@ def engine():
             total_balance_usdt=10_000.0, available_balance_usdt=10_000.0,
             unrealized_pnl=0, daily_pnl=0, daily_pnl_pct=0,
         ))
+        from src.models.symbol_config import SymbolConfig
+        s.add(SymbolConfig(
+            symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol="BTCUSDT",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+        ))
         s.commit()
     return eng
 
@@ -67,6 +73,7 @@ def admin_client(engine):
 _BUY = {
     "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET",
     "qty": 0.02, "sl": 49_900.0, "tp": 50_500.0, "reduce_only": False,
+    "market_type": "SPOT",
 }
 
 
@@ -80,7 +87,7 @@ def test_precheck_returns_itemized_checks(admin_client):
     assert data["verdict"] == "PASS"
     assert data["halted"] is False
     assert data["checks"][0]["check"] == "kill_switch"
-    assert all(set(c) == {"check", "pass", "note"} for c in data["checks"])
+    assert all({"check", "pass", "note"} <= set(c) for c in data["checks"])
 
 
 def test_precheck_requires_trade_permission(engine):

@@ -124,7 +124,11 @@ class TaskDispatcher:
 
         try:
             with self._db_factory() as session:
-                handler(session, payload)
+                result = handler(session, payload)
+                if result is not None:
+                    task_row = task_request_crud.get_or_none(session, task_id)
+                    if task_row is not None:
+                        task_row.result_json = result
                 session.commit()
             with self._db_factory() as session:
                 obj = task_request_crud.mark_success(session, task_id)
@@ -210,9 +214,86 @@ def _handle_manual_close_all(session, payload: dict) -> None:
     adapter = get_adapter()
     outbox = OutboxWriter()
     svc = ManualOpsService(session=session, adapter=adapter, outbox=outbox)
-    svc.manual_close_all(
+    closed = svc.manual_close_all(
         account_id=int(payload["account_id"]),
         trading_mode=trading_mode,
         reason=str(payload.get("reason", "scheduler-dispatch")),
         operator_user_id=int(payload["operator_user_id"]),
     )
+    return {"closed_positions": closed}
+
+
+@register_handler("EMERGENCY_STOP")
+def _handle_emergency_stop(session, payload: dict) -> dict:
+    from src.common.enums import OrderStatus, PositionStatus
+    from src.controllers.dependencies import get_adapter
+    from src.models.audit_log import AuditLog
+    from src.models.order import Order
+    from src.models.position import Position
+    from src.services.events.outbox import OutboxWriter
+    from src.services.execution.order_cancel import OrderCancelService
+    from src.services.manual_ops import ManualOpsService
+    from src.services.risk.kill_switch import KillSwitchService
+
+    trading_mode = payload.get("trading_mode", "testnet")
+    account_id = int(payload.get("account_id", 1))
+    adapter = get_adapter()
+    cancel_ok: list[dict] = []
+    cancel_failed: list[dict] = []
+    close_ok: list[dict] = []
+    close_failed: list[dict] = []
+
+    if payload.get("cancel_open_orders") is True:
+        orders = session.query(Order).filter(
+            Order.account_id == account_id,
+            Order.trading_mode == trading_mode,
+            Order.status.in_([OrderStatus.PENDING.value, OrderStatus.PARTIALLY_FILLED.value]),
+        ).all()
+        cancel_svc = OrderCancelService(session, adapter)
+        for order in orders:
+            try:
+                out = cancel_svc.cancel(
+                    order_id=order.id, trading_mode=trading_mode,
+                    operator_user_id=int(payload["operator_user_id"]),
+                    confirmation="CANCEL ORDER", reason="emergency_stop",
+                    account_id=account_id,
+                )
+                cancel_ok.append(out)
+            except Exception as exc:
+                cancel_failed.append({"order_id": order.id, "reason": str(exc)})
+
+    positions = session.query(Position).filter(
+        Position.account_id == account_id,
+        Position.trading_mode == trading_mode,
+        Position.status == PositionStatus.OPEN.value,
+    ).all()
+    ops = ManualOpsService(session, adapter, outbox=OutboxWriter())
+    for pos in positions:
+        try:
+            trade = ops.manual_close_position(
+                position_id=pos.id, reason=f"emergency_stop:{payload.get('reason', '')}",
+                operator_user_id=int(payload["operator_user_id"]),
+                trading_mode=trading_mode,
+            )
+            if trade is None or pos.status != PositionStatus.CLOSED.value:
+                close_failed.append({"position_id": pos.id, "reason": "close_failed_or_unfilled"})
+            else:
+                close_ok.append({"position_id": pos.id, "trade_id": trade.id})
+        except Exception as exc:
+            close_failed.append({"position_id": pos.id, "reason": str(exc)})
+
+    status = "completed" if not close_failed and not cancel_failed else "partial"
+    result = {
+        "engine": "paused" if KillSwitchService(session).is_paused() else KillSwitchService(session).state(),
+        "cancel_orders": {"ok": cancel_ok, "failed": cancel_failed},
+        "close_positions": {"ok": close_ok, "failed": close_failed},
+        "status": status,
+    }
+    session.add(AuditLog(
+        account_id=account_id, user_id=int(payload["operator_user_id"]),
+        action="emergency_stop", resource_type="kill_switch", resource_id="emergency_stop",
+        before_json={"engine": "active"},
+        after_json=result,
+    ))
+    session.flush()
+    return result

@@ -38,6 +38,14 @@ class AccountStateService:
     ) -> AccountSnapshot:
         """拉余额 + 计算未实现/已实现 PnL → 写 account_snapshots 行。"""
         available = float(self._adapter.get_balance("USDT"))
+        wallet = None
+        try:
+            wallet = self._adapter.get_futures_wallet()
+        except Exception:
+            wallet = None
+        futures_wallet = float(wallet.wallet_usdt) if wallet is not None else 0.0
+        futures_available = float(wallet.available_usdt) if wallet is not None else 0.0
+        futures_margin_used = float(wallet.margin_used) if wallet is not None else 0.0
 
         # 未实现 PnL: positions.unrealized_pnl 加总
         open_positions = self._session.execute(
@@ -48,11 +56,17 @@ class AccountStateService:
             )
         ).scalars().all()
         unrealized = sum(float(p.unrealized_pnl or 0) for p in open_positions)
-        # market_value 估算: quantity * (current_price 或 entry_price 兜底)
+        futures_unrealized = sum(
+            float(p.unrealized_pnl or 0) for p in open_positions if (p.market_type or "SPOT") != "SPOT"
+        )
+        # 现货市值; 合约保证金占用计入权益, 避免把名义本金重复加总
         market_value = sum(
             float(p.quantity) * float(p.current_price or p.entry_price)
-            for p in open_positions
+            for p in open_positions if (p.market_type or "SPOT") == "SPOT"
         )
+        futures_margin_from_pos = sum(float(p.margin_usdt or 0) for p in open_positions if (p.market_type or "SPOT") != "SPOT")
+        if futures_margin_used <= 0:
+            futures_margin_used = futures_margin_from_pos
 
         # 今日已实现 PnL: closed_at 在今天 UTC 范围内的 trades pnl 加总。
         # 不用 cast(Date) 是因为 SQLite 单测下行为不一致；用闭区间 datetime
@@ -68,9 +82,14 @@ class AccountStateService:
                 Trade.closed_at < end_today,
             )
         ).scalars().all()
-        daily_pnl = sum(float(t.pnl or 0) for t in today_trades)
+        realized = sum(float(t.pnl or 0) for t in today_trades)
+        from src.services.execution.funding_service import FundingService
+        funding_today = FundingService(self._session, self._adapter).today_pnl(
+            trading_mode=trading_mode, account_id=account_id,
+        )
+        daily_pnl = realized + funding_today
 
-        total = available + market_value
+        total = available + market_value + futures_wallet + futures_unrealized
         daily_pnl_pct = (daily_pnl / total) if total > 0 else 0.0
 
         snap = AccountSnapshot(
@@ -78,10 +97,16 @@ class AccountStateService:
             trading_mode=trading_mode,
             snapshot_at=datetime.now(tz=timezone.utc),
             total_balance_usdt=total,
-            available_balance_usdt=available,
+            available_balance_usdt=available + futures_available,
             unrealized_pnl=unrealized,
             daily_pnl=daily_pnl,
             daily_pnl_pct=daily_pnl_pct,
+            spot_balance_usdt=available,
+            futures_wallet_usdt=futures_wallet,
+            futures_margin_used=futures_margin_used,
+            futures_unrealized_pnl=futures_unrealized,
+            total_equity_usdt=total,
+            funding_pnl_today=funding_today,
         )
         self._session.add(snap)
         self._session.flush()

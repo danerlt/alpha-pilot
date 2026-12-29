@@ -28,7 +28,10 @@ from src.core.exchange.retry import (
     with_retry,
 )
 from src.core.exchange.types import (
+    ExchangeFilters,
+    FundingIncome,
     FuturesMetrics,
+    FuturesWallet,
     Kline,
     OrderRequest,
     OrderResult,
@@ -84,15 +87,20 @@ class BinanceAdapter(ExchangeAdapter):
     # --------------------------------------------------------------
 
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
-    def get_ticker(self, symbol: str) -> Ticker:
+    def get_ticker(self, symbol: str, *, market_type: str = "SPOT") -> Ticker:
         self._limiter.acquire(1)
         try:
-            raw = self._client.get_symbol_ticker(symbol=symbol)
+            if market_type == "SPOT":
+                raw = self._client.get_symbol_ticker(symbol=symbol)
+                price = float(raw["price"])
+            else:
+                raw = self._client.futures_symbol_ticker(symbol=symbol)
+                price = float(raw["price"] if isinstance(raw, dict) else raw[0]["price"])
         except Exception as e:
             raise _map_binance_error(e) from e
         return Ticker(
-            symbol=raw["symbol"],
-            price=float(raw["price"]),
+            symbol=symbol,
+            price=price,
             fetched_at=datetime.now(timezone.utc),
         )
 
@@ -104,14 +112,20 @@ class BinanceAdapter(ExchangeAdapter):
         *,
         limit: int = 300,
         end_time: int | None = None,
+        market_type: str = "SPOT",
     ) -> list[Kline]:
         interval = _TIMEFRAME_MAP[timeframe]
         # Weight varies by limit; 5 is a safe default for limits up to ~500.
         self._limiter.acquire(5)
         try:
-            raw = self._client.get_klines(
-                symbol=symbol, interval=interval, limit=limit, endTime=end_time
-            )
+            if market_type == "SPOT":
+                raw = self._client.get_klines(
+                    symbol=symbol, interval=interval, limit=limit, endTime=end_time
+                )
+            else:
+                raw = self._client.futures_klines(
+                    symbol=symbol, interval=interval, limit=limit, endTime=end_time
+                )
         except Exception as e:
             raise _map_binance_error(e) from e
 
@@ -131,11 +145,16 @@ class BinanceAdapter(ExchangeAdapter):
             )
         return klines
 
-    def get_ticker_24h(self, symbol: str) -> Ticker24h | None:
+    def get_ticker_24h(self, symbol: str, *, market_type: str = "SPOT") -> Ticker24h | None:
         """24h 行情统计; 失败静默返 None (装饰性数据, 不重试不上抛)。"""
         try:
             self._limiter.acquire(1)
-            raw = self._client.get_ticker(symbol=symbol)
+            if market_type == "SPOT":
+                raw = self._client.get_ticker(symbol=symbol)
+            else:
+                raw = self._client.futures_ticker(symbol=symbol)
+                if isinstance(raw, list):
+                    raw = raw[0]
             return Ticker24h(
                 symbol=raw["symbol"],
                 last_price=float(raw["lastPrice"]),
@@ -200,25 +219,36 @@ class BinanceAdapter(ExchangeAdapter):
         if request.client_order_id:
             kwargs["newClientOrderId"] = request.client_order_id
         try:
-            raw = self._client.create_order(**kwargs)
+            if request.market_type == "SPOT":
+                raw = self._client.create_order(**kwargs)
+            else:
+                if request.reduce_only:
+                    kwargs["reduceOnly"] = True
+                raw = self._client.futures_create_order(**kwargs)
         except Exception as e:
             raise _map_binance_error(e) from e
         return self._parse_order(raw)
 
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
-    def get_order(self, symbol: str, exchange_order_id: str) -> OrderResult:
+    def get_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
         self._limiter.acquire(1)
         try:
-            raw = self._client.get_order(symbol=symbol, orderId=int(exchange_order_id))
+            if market_type == "SPOT":
+                raw = self._client.get_order(symbol=symbol, orderId=int(exchange_order_id))
+            else:
+                raw = self._client.futures_get_order(symbol=symbol, orderId=int(exchange_order_id))
         except Exception as e:
             raise _map_binance_error(e) from e
         return self._parse_order(raw)
 
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
-    def cancel_order(self, symbol: str, exchange_order_id: str) -> OrderResult:
+    def cancel_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
         self._limiter.acquire(1)
         try:
-            raw = self._client.cancel_order(symbol=symbol, orderId=int(exchange_order_id))
+            if market_type == "SPOT":
+                raw = self._client.cancel_order(symbol=symbol, orderId=int(exchange_order_id))
+            else:
+                raw = self._client.futures_cancel_order(symbol=symbol, orderId=int(exchange_order_id))
         except Exception as e:
             raise _map_binance_error(e) from e
         return self._parse_order(raw)
@@ -275,6 +305,108 @@ class BinanceAdapter(ExchangeAdapter):
                 raise
             return None
 
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT") -> ExchangeFilters | None:
+        try:
+            self._limiter.acquire(10)
+            info = self._client.get_exchange_info() if market_type == "SPOT" else self._client.futures_exchange_info()
+        except Exception:
+            logger.warning("get_exchange_filters failed for %s %s (non-fatal)", symbol, market_type, exc_info=True)
+            return None
+        for item in info.get("symbols", []):
+            if item.get("symbol") != symbol:
+                continue
+            filters = {f.get("filterType"): f for f in item.get("filters", [])}
+            lot = filters.get("LOT_SIZE") or {}
+            price = filters.get("PRICE_FILTER") or {}
+            notional = filters.get("MIN_NOTIONAL") or filters.get("NOTIONAL") or {}
+            min_notional = float(notional.get("minNotional") or notional.get("notional") or 0)
+            return ExchangeFilters(
+                symbol=symbol, market_type=market_type, status=str(item.get("status") or "UNKNOWN"),
+                step_size=float(lot.get("stepSize") or 0.00000001),
+                tick_size=float(price.get("tickSize") or 0.00000001),
+                min_qty=float(lot.get("minQty") or 0),
+                min_notional=min_notional,
+            )
+        return None
+
+    def get_futures_wallet(self) -> FuturesWallet | None:
+        try:
+            self._limiter.acquire(5)
+            bals = self._client.futures_account_balance()
+            usdt = next((b for b in bals if b.get("asset") == "USDT"), None)
+            acc = self._client.futures_account()
+            return FuturesWallet(
+                wallet_usdt=float((usdt or {}).get("balance") or 0),
+                available_usdt=float((usdt or {}).get("availableBalance") or 0),
+                margin_used=float(acc.get("totalInitialMargin") or 0),
+                unrealized_pnl=float(acc.get("totalUnrealizedProfit") or 0),
+            )
+        except Exception:
+            logger.warning("get_futures_wallet failed (non-fatal)", exc_info=True)
+            return None
+
+    def set_leverage(self, symbol: str, leverage: int) -> None:
+        self._limiter.acquire(1)
+        try:
+            self._client.futures_change_leverage(symbol=symbol, leverage=int(leverage))
+        except Exception as e:
+            raise _map_binance_error(e) from e
+
+    def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        self._limiter.acquire(1)
+        try:
+            self._client.futures_change_margin_type(symbol=symbol, marginType=margin_mode)
+        except Exception as e:
+            mapped = _map_binance_error(e)
+            # -4046: No need to change margin type
+            if "No need to change margin type" in str(e) or "-4046" in str(e):
+                return
+            raise mapped from e
+
+    def get_leverage_bracket_cap(self, symbol: str) -> float | None:
+        try:
+            self._limiter.acquire(1)
+            raw = self._client.futures_leverage_bracket(symbol=symbol)
+            rows = raw if isinstance(raw, list) else [raw]
+            caps = []
+            for row in rows:
+                for br in row.get("brackets", []):
+                    caps.append(float(br.get("initialLeverage") or 0))
+            return max(caps) if caps else None
+        except Exception:
+            logger.warning("get_leverage_bracket_cap failed for %s (non-fatal)", symbol, exc_info=True)
+            return None
+
+    def get_funding_income(self, symbol: str | None = None) -> list[FundingIncome]:
+        try:
+            self._limiter.acquire(5)
+            kwargs = {"incomeType": "FUNDING_FEE", "limit": 100}
+            if symbol:
+                kwargs["symbol"] = symbol
+            rows = self._client.futures_income_history(**kwargs)
+            out: list[FundingIncome] = []
+            for row in rows or []:
+                ts = int(row.get("time") or 0)
+                out.append(FundingIncome(
+                    symbol=row.get("symbol") or (symbol or ""),
+                    rate=0.0,
+                    payment_usdt=float(row.get("income") or 0),
+                    funding_time=datetime.fromtimestamp(ts / 1000, tz=timezone.utc) if ts else datetime.now(timezone.utc),
+                ))
+            return out
+        except Exception:
+            logger.warning("get_funding_income failed (non-fatal)", exc_info=True)
+            return []
+
+    def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
+        try:
+            self._limiter.acquire(5)
+            raw = self._client.get_open_orders() if market_type == "SPOT" else self._client.futures_get_open_orders()
+            return [self._parse_order(item) for item in raw or []]
+        except Exception:
+            logger.warning("list_open_orders failed (non-fatal)", exc_info=True)
+            return []
+
     # --------------------------------------------------------------
     # Helpers
     # --------------------------------------------------------------
@@ -282,14 +414,25 @@ class BinanceAdapter(ExchangeAdapter):
     @staticmethod
     def _parse_order(raw: dict) -> OrderResult:
         filled = float(raw.get("executedQty", 0) or 0)
-        quote = float(raw.get("cummulativeQuoteQty", 0) or 0)
+        quote = float(raw.get("cummulativeQuoteQty", 0) or raw.get("cumQuote", 0) or 0)
         avg_price = quote / filled if filled > 0 and quote > 0 else None
+        if avg_price is None and raw.get("avgPrice"):
+            try:
+                avg_price = float(raw["avgPrice"]) or None
+            except (TypeError, ValueError):
+                avg_price = None
+        status = raw.get("status", "NEW")
+        if status not in {"NEW", "FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
+            status = "NEW"
+        order_type = raw.get("type", "MARKET")
+        if order_type not in {"MARKET", "LIMIT"}:
+            order_type = "MARKET"
         return OrderResult(
             exchange_order_id=str(raw["orderId"]),
             symbol=raw["symbol"],
             side=raw["side"],
-            order_type=raw["type"],
-            status=raw.get("status", "NEW"),
+            order_type=order_type,
+            status=status,
             requested_quantity=float(raw.get("origQty", 0) or 0),
             filled_quantity=filled,
             avg_fill_price=avg_price,

@@ -48,7 +48,9 @@ def test_candles_unique_index(migrated_db):
     inspector = inspect(migrated_db)
     indexes = inspector.get_indexes("candles")
     index_names = [i["name"] for i in indexes]
-    assert "ix_candles_symbol_timeframe_open_time" in index_names
+    assert "ix_candles_symbol_market_timeframe_open_time" in index_names
+    cols = {c["name"] for c in inspector.get_columns("candles")}
+    assert "market_type" in cols
 
 
 def test_orders_trace_id_unique_constraint(migrated_db):

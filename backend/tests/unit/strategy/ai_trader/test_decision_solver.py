@@ -120,6 +120,21 @@ def test_hard_cap_violation_falls_back(session):
     assert proposal.is_fallback is True
 
 
+def test_solver_uses_configured_market_type_when_llm_omits_it(session):
+    llm = MockLLMClient(canned_response=VALID_OPEN_LONG)
+    solver = DecisionSolver(session, llm)
+    proposal, decision_id = solver.solve(
+        prompt_bundle=_bundle(), account_id=1, trading_mode="testnet",
+        symbol="BTCUSDT", timeframe="1h", factor_snapshot_id=None,
+        market_type="USDM_PERP", asset_class="CRYPTO",
+    )
+    assert proposal.market_type == "USDM_PERP"
+    assert proposal.asset_class == "CRYPTO"
+    row = session.get(AIDecision, decision_id)
+    assert row.market_type == "USDM_PERP"
+    assert row.asset_class == "CRYPTO"
+
+
 def test_llm_timeout_falls_back_without_raising(session):
     """Pipeline cycle is 15 min; skip trade rather than retry on the hot path."""
     llm = MockLLMClient(canned_response=VALID_OPEN_LONG, raise_timeout_after=0)  # 1st call raises

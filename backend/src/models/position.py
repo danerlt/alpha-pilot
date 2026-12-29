@@ -3,7 +3,7 @@
 from sqlalchemy import BigInteger, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.common.enums import PositionStatus, TradingMode
+from src.common.enums import MarketType, PositionStatus, TradingMode
 from src.models.base import Base
 
 
@@ -15,7 +15,7 @@ class Position(Base):
     trading_mode: Mapped[str] = mapped_column(String(10), nullable=False, default=TradingMode.TESTNET.value)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default=PositionStatus.OPEN.value)
-    side: Mapped[str] = mapped_column(String(10), nullable=False, default="LONG")  # V0.1 仅 LONG
+    side: Mapped[str] = mapped_column(String(10), nullable=False, default="LONG")
     quantity: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
     entry_price: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
     stop_loss: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
@@ -26,3 +26,13 @@ class Position(Base):
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_decision_id: Mapped[int | None] = mapped_column(BigInteger)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default=MarketType.SPOT.value, server_default="SPOT")
+    asset_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    margin_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    margin_usdt: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    liquidation_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    position_side: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    mark_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    close_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    close_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)

@@ -15,6 +15,10 @@ class SymbolConfigCreate(BaseModel):
     priority: int = 100
     sort_order: int = 100
     notes: str | None = None
+    asset_class: str | None = None
+    market_type: str = "SPOT"
+    exchange_symbol: str | None = None
+    max_leverage_override: float | None = None
 
 
 class SymbolConfigUpdate(BaseModel):
@@ -27,3 +31,9 @@ class SymbolConfigUpdate(BaseModel):
     priority: int | None = None
     sort_order: int | None = None
     notes: str | None = None
+    asset_class: str | None = None
+    market_type: str | None = None
+    exchange_symbol: str | None = None
+    max_leverage_override: float | None = None
+    status: str | None = None
+    corporate_action: str | None = None

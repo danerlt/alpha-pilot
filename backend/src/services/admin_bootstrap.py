@@ -126,6 +126,7 @@ def ensure_default_symbol_configs(
             base_asset=base, quote_asset="USDT",
             enabled=True, timeframe=timeframe,
             priority=100, sort_order=(i + 1) * 10,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol=sym,
         ))
         created += 1
     if created:

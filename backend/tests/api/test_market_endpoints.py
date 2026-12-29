@@ -28,13 +28,14 @@ class _StubAdapter(ExchangeAdapter):
     def get_ticker(self, symbol: str) -> Ticker:
         return Ticker(symbol=symbol, price=50_000.0)
 
-    def get_klines(self, symbol, timeframe, *, limit=300, end_time=None) -> list[Kline]:
+    def get_klines(self, symbol, timeframe, *, limit=300, end_time=None, market_type="SPOT") -> list[Kline]:
         now = datetime.now(tz=timezone.utc)
+        close = 1.5 if market_type == "SPOT" else 9.9
         return [
             Kline(
                 symbol=symbol, timeframe=timeframe,
                 open_time=now - timedelta(hours=limit - i),
-                open=1.0, high=2.0, low=0.5, close=1.5, volume=10.0,
+                open=1.0, high=2.0, low=0.5, close=close, volume=10.0,
             )
             for i in range(limit)
         ]
@@ -101,6 +102,23 @@ def test_klines_returns_series(authed_client):
     assert body["success"] is True
     assert len(body["data"]) == 50
     assert set(body["data"][0]) == {"open_time", "open", "high", "low", "close", "volume"}
+
+
+def test_klines_splits_spot_and_perp(authed_client):
+    cli, _ = authed_client
+    omitted = cli.get("/api/market/klines?symbol=BTCUSDT&interval=1h&limit=5")
+    spot = cli.get("/api/market/klines?symbol=BTCUSDT&interval=1h&limit=5&market_type=SPOT")
+    perp = cli.get("/api/market/klines?symbol=BTCUSDT&interval=1h&limit=5&market_type=USDM_PERP")
+    assert omitted.json()["data"][0]["close"] == 1.5
+    assert spot.json()["data"][0]["close"] == 1.5
+    assert perp.json()["data"][0]["close"] == 9.9
+
+
+def test_klines_market_type_in_openapi():
+    schema = app.openapi()
+    params = schema["paths"]["/api/market/klines"]["get"]["parameters"]
+    names = {p["name"] for p in params}
+    assert "market_type" in names
 
 
 def test_klines_rejects_bad_interval(authed_client):

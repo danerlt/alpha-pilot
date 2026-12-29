@@ -5,7 +5,10 @@ from abc import ABC, abstractmethod
 from typing import Literal
 
 from src.core.exchange.types import (
+    ExchangeFilters,
+    FundingIncome,
     FuturesMetrics,
+    FuturesWallet,
     Kline,
     OrderRequest,
     OrderResult,
@@ -15,14 +18,14 @@ from src.core.exchange.types import (
 
 
 class ExchangeAdapter(ABC):
-    """Single abstraction over a spot exchange.
+    """Single abstraction over spot + USDT-M futures.
 
     trading_mode is fixed at construction time so the business layer never
     branches on testnet vs mainnet — an instance targets exactly one mode.
     """
 
     @abstractmethod
-    def get_ticker(self, symbol: str) -> Ticker: ...
+    def get_ticker(self, symbol: str, *, market_type: str = "SPOT") -> Ticker: ...
 
     @abstractmethod
     def get_klines(
@@ -32,16 +35,17 @@ class ExchangeAdapter(ABC):
         *,
         limit: int = 300,
         end_time: int | None = None,
+        market_type: str = "SPOT",
     ) -> list[Kline]: ...
 
     @abstractmethod
     def submit_order(self, request: OrderRequest) -> OrderResult: ...
 
     @abstractmethod
-    def get_order(self, symbol: str, exchange_order_id: str) -> OrderResult: ...
+    def get_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult: ...
 
     @abstractmethod
-    def cancel_order(self, symbol: str, exchange_order_id: str) -> OrderResult: ...
+    def cancel_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult: ...
 
     @abstractmethod
     def get_balance(self, asset: str) -> float: ...
@@ -50,12 +54,7 @@ class ExchangeAdapter(ABC):
     @abstractmethod
     def trading_mode(self) -> Literal["testnet", "mainnet"]: ...
 
-    # ------------------------------------------------------------------
-    # 行情装饰数据 (handoff P2) — 非抽象默认实现, 既有 stub 无需变更;
-    # 不可用时返回 None, 调用方按 None 降级展示。
-    # ------------------------------------------------------------------
-
-    def get_ticker_24h(self, symbol: str) -> Ticker24h | None:
+    def get_ticker_24h(self, symbol: str, *, market_type: str = "SPOT") -> Ticker24h | None:
         return None
 
     def get_futures_metrics(self, symbol: str) -> FuturesMetrics | None:
@@ -67,3 +66,24 @@ class ExchangeAdapter(ABC):
         raise_on_error=True 时上抛真实异常 (供设置页测试连接透出具体原因)。
         """
         return None
+
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT") -> ExchangeFilters | None:
+        return None
+
+    def get_futures_wallet(self) -> FuturesWallet | None:
+        return None
+
+    def set_leverage(self, symbol: str, leverage: int) -> None:
+        return None
+
+    def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
+        return None
+
+    def get_leverage_bracket_cap(self, symbol: str) -> float | None:
+        return None
+
+    def get_funding_income(self, symbol: str | None = None) -> list[FundingIncome]:
+        return []
+
+    def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
+        return []

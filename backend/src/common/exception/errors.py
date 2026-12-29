@@ -134,3 +134,10 @@ class ExchangeApiException(ServiceException):
 class LLMResponseInvalidException(ServiceException):
     def __init__(self, message: str = "") -> None:
         super().__init__(message=message, error_code=ErrorCode.LLM_RESPONSE_INVALID)
+
+
+class BusinessRuleException(ServiceException):
+    """第一阶段业务规则拒绝; 调用方传入具体 600xxx 错误码。"""
+
+    def __init__(self, message: str = "", error_code: ErrorCode = ErrorCode.RISK_REJECTED) -> None:
+        super().__init__(message=message, error_code=error_code)

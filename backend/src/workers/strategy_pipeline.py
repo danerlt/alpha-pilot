@@ -63,7 +63,21 @@ from src.services.strategy.router import StrategyRouter
 logger = logging.getLogger(__name__)
 
 
-def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, limit=210) -> pd.DataFrame:
+def _normalize_pipeline_symbol(item) -> tuple[str, str, str | None]:
+    if isinstance(item, str):
+        return item, "SPOT", None
+    if isinstance(item, dict):
+        return str(item["symbol"]), str(item.get("market_type") or "SPOT"), item.get("asset_class")
+    return str(item.symbol), str(getattr(item, "market_type", None) or "SPOT"), getattr(item, "asset_class", None)
+
+
+def _pipeline_key(symbol: str, market_type: str, timeframe: str) -> str:
+    if market_type and market_type != "SPOT":
+        return f"{symbol}:{market_type}:{timeframe}"
+    return f"{symbol}:{timeframe}"
+
+
+def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, limit=210, market_type="SPOT") -> pd.DataFrame:
     """从 DB 拉最近 limit 根 K 线 → time-forward DataFrame。"""
     rows = session.execute(
         select(Candle).where(
@@ -71,6 +85,7 @@ def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, lim
             Candle.trading_mode == trading_mode,
             Candle.symbol == symbol,
             Candle.timeframe == timeframe,
+            Candle.market_type == market_type,
         ).order_by(Candle.open_time.desc()).limit(limit)
     ).scalars().all()
     rows = list(reversed(rows))
@@ -109,6 +124,8 @@ def _run_one_symbol_tf(
     symbol: str,
     tf: str,
     deps: _PipelineDeps,
+    market_type: str = "SPOT",
+    asset_class: str | None = None,
     available_usdt: float,
     daily_pnl: float,
     daily_pnl_pct: float,
@@ -144,13 +161,13 @@ def _run_one_symbol_tf(
     deps.market.fetch_and_store(
         account_id=account_id, trading_mode=trading_mode,
         symbol=symbol, timeframe=tf,
-        trace_id=trace_id, limit=210,
+        trace_id=trace_id, limit=210, market_type=market_type,
     )
 
     # 2. 算指标
     values, snap_id = deps.indicator.compute(
         account_id=account_id, trading_mode=trading_mode,
-        symbol=symbol, timeframe=tf, limit=210,
+        symbol=symbol, timeframe=tf, limit=210, market_type=market_type,
     )
     if not values.is_valid_for_trading():
         _progress("snapshot", "fail", detail={"reason": "insufficient_indicators"})
@@ -159,7 +176,7 @@ def _run_one_symbol_tf(
     # 3. 算因子
     df = _candles_df_for(
         db, account_id=account_id, trading_mode=trading_mode,
-        symbol=symbol, timeframe=tf, limit=210,
+        symbol=symbol, timeframe=tf, limit=210, market_type=market_type,
     )
     latest_open_time = (
         df.index[-1].to_pydatetime() if not df.empty else datetime.now(timezone.utc)
@@ -228,7 +245,10 @@ def _run_one_symbol_tf(
     })
 
     # 5. 当前价格
-    ticker = deps.adapter.get_ticker(symbol)
+    try:
+        ticker = deps.adapter.get_ticker(symbol, market_type=market_type)
+    except TypeError:
+        ticker = deps.adapter.get_ticker(symbol)
     current_price = float(ticker.price)
 
     # 7. 当前持仓
@@ -237,6 +257,7 @@ def _run_one_symbol_tf(
             Position.account_id == account_id,
             Position.trading_mode == trading_mode,
             Position.symbol == symbol,
+            Position.market_type == market_type,
             Position.status == PositionStatus.OPEN.value,
         )
     ).scalars().first()
@@ -275,6 +296,8 @@ def _run_one_symbol_tf(
         },
         factor_snapshot_id=factor_snap_id,
         atr=values.atr or 0.0,
+        market_type=market_type,
+        asset_class=asset_class,
     )
 
     # 8. 策略路由 → AI Trader (decision_id 直接来自 Solver, 无需反查)
@@ -336,8 +359,8 @@ def _run_one_symbol_tf(
     will_execute = (
         guard_dec.result == "PASS"
         and (
-            proposal.action == "OPEN_LONG"
-            or (proposal.action == "CLOSE_LONG" and open_pos is not None)
+            proposal.action in {"OPEN_LONG", "OPEN_SHORT"}
+            or (proposal.action in {"CLOSE_LONG", "CLOSE_SHORT"} and open_pos is not None)
         )
     )
     _progress("verdict", "done", decision_id=decision_id, detail={
@@ -347,7 +370,6 @@ def _run_one_symbol_tf(
     if will_execute:
         _progress("execute", "start", decision_id=decision_id)
         if proposal.action == "OPEN_LONG":
-            # OPEN_LONG 由 LLM 主动产出, 必然走过 Solver, decision_id 必非 None
             deps.executor.open_long(
                 proposal=proposal, decision_id=decision_id or 0,
                 account_id=account_id, trading_mode=trading_mode,
@@ -355,13 +377,21 @@ def _run_one_symbol_tf(
                 current_price=current_price,
             )
             action_taken = "OPEN_LONG"
+        elif proposal.action == "OPEN_SHORT":
+            deps.executor.open_short(
+                proposal=proposal, decision_id=decision_id or 0,
+                account_id=account_id, trading_mode=trading_mode,
+                available_usdt=available_usdt,
+                current_price=current_price,
+            )
+            action_taken = "OPEN_SHORT"
         else:
-            deps.executor.close_long(
+            deps.executor.close_position(
                 position=open_pos, reason="ai_close",
                 decision_id=decision_id,
                 account_id=account_id, trading_mode=trading_mode,
             )
-            action_taken = "CLOSE_LONG"
+            action_taken = proposal.action
         _progress("execute", "done", decision_id=decision_id, detail={"action": action_taken})
 
     # decision.complete — 与业务写同事务走 outbox, caller commit 后随 shuttle 推 WS
@@ -407,7 +437,7 @@ def run_strategy_pipeline_once(
     adapter: ExchangeAdapter,
     llm_client: LLMClient,
     risk_profile: RiskProfile,
-    symbols: list[str],
+    symbols: list,
     timeframes: list[str],
     outbox: Optional[OutboxWriter] = None,
     progress_emitter: Optional[DecisionProgressEmitter] = None,
@@ -429,7 +459,7 @@ def run_strategy_pipeline_once(
         factor_computer=FactorComputer(db),
         regime_classifier=RegimeClassifier(),
         router=StrategyRouter(db, ai_trader=ait),
-        guard=ExecutionGuard(db, risk_profile=risk_profile, outbox=outbox),
+        guard=ExecutionGuard(db, risk_profile=risk_profile, outbox=outbox, adapter=adapter),
         executor=OrderExecutor(db, adapter, outbox=outbox),
         adapter=adapter,
         outbox=outbox,
@@ -446,9 +476,10 @@ def run_strategy_pipeline_once(
             "kill switch or circuit breaker active for account=%s; skipping pipeline",
             account_id,
         )
-        for s in symbols:
+        for item in symbols:
+            symbol, market_type, _asset = _normalize_pipeline_symbol(item)
             for tf in timeframes:
-                summary[f"{s}:{tf}"] = {"action": "SKIP", "reason": "blocked_by_kill_switch"}
+                summary[_pipeline_key(symbol, market_type, tf)] = {"action": "SKIP", "reason": "blocked_by_kill_switch"}
         return summary
 
     # 1+6. 同步账户快照 (整轮共享); outbox 注入让 account.snapshot 事件发布 (B2)
@@ -458,9 +489,10 @@ def run_strategy_pipeline_once(
     daily_pnl = float(snap.daily_pnl)
     daily_pnl_pct = float(snap.daily_pnl_pct)
 
-    for symbol in symbols:
+    for item in symbols:
+        symbol, market_type, asset_class = _normalize_pipeline_symbol(item)
         for tf in timeframes:
-            key = f"{symbol}:{tf}"
+            key = _pipeline_key(symbol, market_type, tf)
             try:
                 summary[key] = _run_one_symbol_tf(
                     db=db,
@@ -470,6 +502,8 @@ def run_strategy_pipeline_once(
                     available_usdt=available_usdt,
                     daily_pnl=daily_pnl,
                     daily_pnl_pct=daily_pnl_pct,
+                    market_type=market_type,
+                    asset_class=asset_class,
                 )
                 db.commit()
             except Exception:  # noqa: BLE001

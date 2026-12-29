@@ -1,10 +1,13 @@
-﻿"""OrderExecutor — open_long / close_long 幂等执行 (spec §6.4)。
+﻿"""OrderExecutor — 开平仓幂等执行。
 
-trace_id 用 SHA256(decision_id:symbol:action) 截断 32 位作为幂等键, 写入
+trace_id 用 SHA256(decision_id:symbol:action) 作为幂等键, 写入
 orders.trace_id (UNIQUE)。重复调用返回已存在的订单, 不重复下单。
 
-下单后 sync_fill 一次, 写 positions / trades 行 + 发 order.* / position.* /
-trade.* 事件。
+订单状态机:
+  PENDING → PARTIALLY_FILLED → FILLED
+         ↘ CANCELLED
+         ↘ FAILED
+交易所 NEW / PARTIALLY_FILLED 记为挂单, 不虚增持仓; 仅按实际成交量 upsert 持仓。
 """
 from __future__ import annotations
 
@@ -15,13 +18,13 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.common.enums import OrderStatus, PositionStatus
+from src.common.enums import MarketType, OrderStatus, PositionStatus
 from src.core.exchange.adapter import ExchangeAdapter
 from src.core.exchange.retry import (
     ExchangeTemporarilyUnavailable,
     PermanentExchangeError,
 )
-from src.core.exchange.types import OrderRequest
+from src.core.exchange.types import OrderRequest, OrderResult
 from src.models.order import Order
 from src.models.position import Position
 from src.models.trade import Trade
@@ -34,6 +37,7 @@ from src.services.events.contracts import (
     TradeClosed,
 )
 from src.services.events.outbox import OutboxWriter
+from src.services.execution.futures_risk import estimate_liquidation_price, is_futures
 from src.services.strategy.proposal import DecisionProposal
 from src.utils.datetime import ensure_aware
 
@@ -42,7 +46,24 @@ logger = logging.getLogger(__name__)
 
 from src.core.trace.trace_id import generate_trace_id as make_trace_id  # noqa: E402, F401
 
-# (保留 make_trace_id 名作为向后兼容别名; 新代码直接 from src.core.trace.trace_id import generate_trace_id)
+_EXCHANGE_TO_LOCAL = {
+    "NEW": OrderStatus.PENDING.value,
+    "PARTIALLY_FILLED": OrderStatus.PARTIALLY_FILLED.value,
+    "FILLED": OrderStatus.FILLED.value,
+    "CANCELED": OrderStatus.CANCELLED.value,
+    "CANCELLED": OrderStatus.CANCELLED.value,
+    "REJECTED": OrderStatus.FAILED.value,
+    "EXPIRED": OrderStatus.FAILED.value,
+}
+
+
+def map_exchange_status(status: str, filled_quantity: float, requested: float) -> str:
+    mapped = _EXCHANGE_TO_LOCAL.get(status, OrderStatus.PENDING.value)
+    if mapped == OrderStatus.PENDING.value and filled_quantity > 0:
+        if filled_quantity + 1e-12 >= requested:
+            return OrderStatus.FILLED.value
+        return OrderStatus.PARTIALLY_FILLED.value
+    return mapped
 
 
 class OrderExecutor:
@@ -56,8 +77,6 @@ class OrderExecutor:
         self._adapter = adapter
         self._outbox = outbox
 
-    # ----- OPEN LONG ----------------------------------------------------
-
     def open_long(
         self,
         *,
@@ -67,29 +86,53 @@ class OrderExecutor:
         trading_mode: str,
         available_usdt: float,
         current_price: float,
-    ) -> tuple[Order, Position] | None:
-        """根据 proposal 开多仓。失败返回 None (内部已写 OrderFailed)。"""
+    ) -> tuple[Order, Position | None] | None:
+        """根据 proposal 开多仓。失败返回 None (内部已写 OrderFailed)。挂单时 Position 为 None。"""
         trace_id = make_trace_id(decision_id, proposal.symbol, "OPEN_LONG")
-
-        # 幂等: trace_id 已存在 → 返回既有 (Order, Position)
-        existing = self._session.execute(
-            select(Order).where(Order.trace_id == trace_id)
-        ).scalars().first()
+        existing = self._session.execute(select(Order).where(Order.trace_id == trace_id)).scalars().first()
         if existing is not None:
             pos = self._session.get(Position, existing.position_id) if existing.position_id else None
-            return (existing, pos) if pos else None
+            return existing, pos
 
-        # 计算下单数量
         size_pct = float(proposal.position_size_pct or 0.10)
         notional = available_usdt * size_pct
         if current_price <= 0 or notional <= 0:
             return None
         quantity = round(notional / current_price, 8)
-
         return self._execute_open(
             proposal=proposal, quantity=quantity, trace_id=trace_id,
             decision_id=decision_id, account_id=account_id,
             trading_mode=trading_mode, current_price=current_price,
+            side="BUY", position_side="LONG", intent="OPEN_LONG",
+        )
+
+    def open_short(
+        self,
+        *,
+        proposal: DecisionProposal,
+        decision_id: int,
+        account_id: int,
+        trading_mode: str,
+        available_usdt: float,
+        current_price: float,
+        quantity: float | None = None,
+    ) -> tuple[Order, Position | None] | None:
+        trace_id = make_trace_id(decision_id, proposal.symbol, "OPEN_SHORT")
+        existing = self._session.execute(select(Order).where(Order.trace_id == trace_id)).scalars().first()
+        if existing is not None:
+            pos = self._session.get(Position, existing.position_id) if existing.position_id else None
+            return existing, pos
+        if quantity is None:
+            size_pct = float(proposal.position_size_pct or 0.10)
+            notional = available_usdt * size_pct
+            if current_price <= 0 or notional <= 0:
+                return None
+            quantity = round(notional / current_price, 8)
+        return self._execute_open(
+            proposal=proposal, quantity=quantity, trace_id=trace_id,
+            decision_id=decision_id, account_id=account_id,
+            trading_mode=trading_mode, current_price=current_price,
+            side="SELL", position_side="SHORT", intent="OPEN_SHORT",
         )
 
     def manual_open(
@@ -101,20 +144,23 @@ class OrderExecutor:
         account_id: int,
         trading_mode: str,
         current_price: float,
-    ) -> tuple[Order, Position] | None:
-        """手动开多 (handoff P2): 显式数量 + 外部幂等 trace_id, 无关联决策。"""
-        existing = self._session.execute(
-            select(Order).where(Order.trace_id == trace_id)
-        ).scalars().first()
+        side: str = "BUY",
+        position_side: str = "LONG",
+        intent: str = "OPEN_LONG",
+        reduce_only: bool = False,
+    ) -> tuple[Order, Position | None] | None:
+        """手动开仓: 显式数量 + 外部幂等 trace_id, 无关联决策。"""
+        existing = self._session.execute(select(Order).where(Order.trace_id == trace_id)).scalars().first()
         if existing is not None:
             pos = self._session.get(Position, existing.position_id) if existing.position_id else None
-            return (existing, pos) if pos else None
+            return existing, pos
         if current_price <= 0 or quantity <= 0:
             return None
         return self._execute_open(
             proposal=proposal, quantity=round(quantity, 8), trace_id=trace_id,
             decision_id=None, account_id=account_id,
             trading_mode=trading_mode, current_price=current_price,
+            side=side, position_side=position_side, intent=intent, reduce_only=reduce_only,
         )
 
     def _execute_open(
@@ -127,15 +173,31 @@ class OrderExecutor:
         account_id: int,
         trading_mode: str,
         current_price: float,
-    ) -> tuple[Order, Position] | None:
-        """开多执行内核: AI 单与手动单共用 (下单/写行/发事件路径唯一)。"""
+        side: str,
+        position_side: str,
+        intent: str,
+        reduce_only: bool = False,
+    ) -> tuple[Order, Position | None] | None:
+        market_type = proposal.market_type or MarketType.SPOT.value
+        if is_futures(market_type):
+            try:
+                proposal.leverage = self._resolve_futures_leverage(proposal, account_id=account_id)
+            except Exception as e:
+                logger.error("resolve futures leverage failed symbol=%s: %s", proposal.symbol, e)
+                return None
+
         request = OrderRequest(
             symbol=proposal.symbol,
-            side="BUY",
+            side=side,  # type: ignore[arg-type]
             order_type=proposal.entry_type or "MARKET",
             quantity=quantity,
             price=proposal.entry_price if proposal.entry_type == "LIMIT" else None,
-            client_order_id=trace_id,
+            client_order_id=trace_id[:36],
+            market_type=market_type,  # type: ignore[arg-type]
+            reduce_only=reduce_only,
+            position_side=position_side,  # type: ignore[arg-type]
+            leverage=proposal.leverage,
+            margin_mode=proposal.margin_mode,  # type: ignore[arg-type]
         )
 
         order_row = Order(
@@ -143,16 +205,40 @@ class OrderExecutor:
             trading_mode=trading_mode,
             trace_id=trace_id,
             symbol=proposal.symbol,
-            side="BUY",
+            side=side,
             order_type=request.order_type,
             quantity=quantity,
             price=request.price,
             status=OrderStatus.PENDING.value,
             ai_decision_id=decision_id,
             submitted_at=datetime.now(tz=timezone.utc),
+            market_type=market_type,
+            asset_class=proposal.asset_class,
+            position_side=position_side,
+            reduce_only=reduce_only,
+            intent=intent,
+            leverage=float(proposal.leverage) if is_futures(market_type) and proposal.leverage else None,
+            stop_loss=proposal.stop_loss,
+            take_profit=proposal.take_profit,
         )
         self._session.add(order_row)
         self._session.flush()
+
+        if is_futures(market_type):
+            try:
+                self._prepare_futures(proposal)
+            except Exception as e:
+                order_row.status = OrderStatus.FAILED.value
+                order_row.error_message = f"futures_setup_failed:{e}"[:500]
+                self._session.flush()
+                self._publish_outbox(
+                    aggregate_id=order_row.id, account_id=account_id,
+                    trading_mode=trading_mode, trace_id=trace_id,
+                    event=OrderFailed(order_id=order_row.id, reason=str(e)[:200]),
+                    aggregate_type="order",
+                )
+                logger.error("futures setup failed for trace_id=%s: %s", trace_id, e)
+                return None
 
         try:
             result = self._adapter.submit_order(request)
@@ -169,70 +255,30 @@ class OrderExecutor:
             logger.error("submit_order failed for trace_id=%s: %s", trace_id, e)
             return None
 
-        # 同步填充字段
-        order_row.binance_order_id = result.exchange_order_id
-        order_row.status = result.status.lower() if result.status != "NEW" else OrderStatus.FILLED.value
-        order_row.filled_quantity = result.filled_quantity
-        order_row.avg_fill_price = result.avg_fill_price
-        order_row.filled_at = datetime.now(tz=timezone.utc) if result.status == "FILLED" else None
-        self._session.flush()
-
-        # 发 order.submitted + order.filled
+        self._apply_exchange_result(order_row, result, current_price=current_price)
         self._publish_outbox(
             aggregate_id=order_row.id, account_id=account_id, trading_mode=trading_mode,
             trace_id=trace_id, aggregate_type="order",
             event=OrderSubmitted(
                 order_id=order_row.id, symbol=proposal.symbol,
-                side="BUY", order_type=request.order_type,
+                side=side, order_type=request.order_type,
                 quantity=quantity, price=request.price, trace_id=trace_id,
             ),
         )
-        if result.status == "FILLED":
-            self._publish_outbox(
-                aggregate_id=order_row.id, account_id=account_id,
-                trading_mode=trading_mode, trace_id=trace_id, aggregate_type="order",
-                event=OrderFilled(
-                    order_id=order_row.id, symbol=proposal.symbol,
-                    filled_quantity=result.filled_quantity,
-                    avg_fill_price=result.avg_fill_price or current_price,
-                ),
+
+        position = None
+        filled_qty = float(order_row.filled_quantity or 0)
+        if filled_qty > 0:
+            if proposal.stop_loss is None or float(proposal.stop_loss) <= 0:
+                logger.error("filled open without valid stop_loss, skip position upsert trace_id=%s", trace_id)
+                return order_row, None
+            position = self._upsert_open_position(
+                order_row=order_row, proposal=proposal, filled_qty=filled_qty,
+                fill_price=float(order_row.avg_fill_price or current_price),
+                account_id=account_id, trading_mode=trading_mode,
+                decision_id=decision_id, position_side=position_side, trace_id=trace_id,
             )
-
-        # 写 Position
-        position = Position(
-            account_id=account_id,
-            trading_mode=trading_mode,
-            symbol=proposal.symbol,
-            status=PositionStatus.OPEN.value,
-            side="LONG",
-            quantity=result.filled_quantity or quantity,
-            entry_price=result.avg_fill_price or current_price,
-            stop_loss=proposal.stop_loss,
-            take_profit=proposal.take_profit,
-            current_price=result.avg_fill_price or current_price,
-            opened_at=datetime.now(tz=timezone.utc),
-            ai_decision_id=decision_id,
-        )
-        self._session.add(position)
-        self._session.flush()
-        order_row.position_id = position.id
-        self._session.flush()
-
-        self._publish_outbox(
-            aggregate_id=position.id, account_id=account_id,
-            trading_mode=trading_mode, trace_id=trace_id, aggregate_type="position",
-            event=PositionOpened(
-                position_id=position.id, symbol=position.symbol,
-                quantity=float(position.quantity),
-                entry_price=float(position.entry_price),
-                stop_loss=float(position.stop_loss),
-                take_profit=float(position.take_profit) if position.take_profit else None,
-            ),
-        )
-
         return order_row, position
-
-    # ----- CLOSE LONG ---------------------------------------------------
 
     def close_long(
         self,
@@ -243,34 +289,62 @@ class OrderExecutor:
         account_id: int,
         trading_mode: str,
         trace_id: str | None = None,
+        quantity: float | None = None,
     ) -> Trade | None:
-        """市价平仓。返回写入的 Trade 记录, 失败返回 None。
-
-        trace_id 缺省按决策键生成; 手动单传入 manual 键 (handoff P2)。
-        """
-        trace_id = trace_id or make_trace_id(
-            decision_id or 0, position.symbol, f"CLOSE_LONG_{position.id}",
+        return self.close_position(
+            position=position, reason=reason, decision_id=decision_id,
+            account_id=account_id, trading_mode=trading_mode,
+            trace_id=trace_id, quantity=quantity,
         )
 
-        existing = self._session.execute(
-            select(Order).where(Order.trace_id == trace_id)
-        ).scalars().first()
-        if existing is not None:
-            return None  # 已平过, 不重复
+    def close_position(
+        self,
+        *,
+        position: Position,
+        reason: str,
+        decision_id: int | None,
+        account_id: int,
+        trading_mode: str,
+        trace_id: str | None = None,
+        quantity: float | None = None,
+    ) -> Trade | None:
+        """市价平仓 (支持部分平仓)。返回写入的 Trade 记录, 失败或未成交返回 None。"""
+        side_label = position.position_side or position.side or "LONG"
+        close_side = "SELL" if side_label == "LONG" else "BUY"
+        intent = "CLOSE_LONG" if side_label == "LONG" else "CLOSE_SHORT"
+        qty = float(quantity if quantity is not None else position.quantity)
+        if qty <= 0:
+            return None
+        action_key = f"{intent}_{position.id}_{qty}"
+        trace_id = trace_id or make_trace_id(decision_id or 0, position.symbol, action_key)
 
+        existing = self._session.execute(select(Order).where(Order.trace_id == trace_id)).scalars().first()
+        if existing is not None:
+            return None
+
+        market_type = position.market_type or MarketType.SPOT.value
         request = OrderRequest(
-            symbol=position.symbol, side="SELL", order_type="MARKET",
-            quantity=float(position.quantity), client_order_id=trace_id,
+            symbol=position.symbol, side=close_side, order_type="MARKET",  # type: ignore[arg-type]
+            quantity=qty, client_order_id=trace_id[:36],
+            market_type=market_type,  # type: ignore[arg-type]
+            reduce_only=is_futures(market_type),
+            position_side=side_label,  # type: ignore[arg-type]
         )
         order_row = Order(
             account_id=account_id, trading_mode=trading_mode,
             trace_id=trace_id,
-            symbol=position.symbol, side="SELL", order_type="MARKET",
-            quantity=float(position.quantity),
+            symbol=position.symbol, side=close_side, order_type="MARKET",
+            quantity=qty,
             status=OrderStatus.PENDING.value,
             position_id=position.id,
             ai_decision_id=decision_id,
             submitted_at=datetime.now(tz=timezone.utc),
+            market_type=market_type,
+            asset_class=position.asset_class,
+            position_side=side_label,
+            reduce_only=is_futures(market_type),
+            intent=intent if quantity is None or abs(qty - float(position.quantity)) < 1e-12 else "REDUCE",
+            leverage=position.leverage,
         )
         self._session.add(order_row)
         self._session.flush()
@@ -288,63 +362,328 @@ class OrderExecutor:
             )
             return None
 
-        exit_price = result.avg_fill_price or float(position.current_price or position.entry_price)
-        order_row.binance_order_id = result.exchange_order_id
-        order_row.status = OrderStatus.FILLED.value
-        order_row.filled_quantity = result.filled_quantity
-        order_row.avg_fill_price = exit_price
-        order_row.filled_at = datetime.now(tz=timezone.utc)
-        self._session.flush()
+        fallback_price = float(position.current_price or position.entry_price)
+        self._apply_exchange_result(order_row, result, current_price=fallback_price)
+        filled_qty = float(order_row.filled_quantity or 0)
+        if filled_qty <= 0:
+            return None
 
-        # Position 标记 closed
-        position.status = PositionStatus.CLOSED.value
-        position.closed_at = datetime.now(tz=timezone.utc)
+        return self._apply_close_fill(
+            position=position, order_row=order_row, filled_qty=filled_qty,
+            exit_price=float(order_row.avg_fill_price or fallback_price),
+            reason=reason, decision_id=decision_id, account_id=account_id,
+            trading_mode=trading_mode, trace_id=trace_id,
+        )
+
+    def reconcile_open_orders(self, *, trading_mode: str, account_id: int = 1) -> int:
+        """同步当前 trading_mode 下未完成订单, 按实际成交更新持仓。"""
+        rows = self._session.execute(
+            select(Order).where(
+                Order.account_id == account_id,
+                Order.trading_mode == trading_mode,
+                Order.status.in_([OrderStatus.PENDING.value, OrderStatus.PARTIALLY_FILLED.value]),
+            )
+        ).scalars().all()
+        updated = 0
+        for order_row in rows:
+            if not order_row.binance_order_id:
+                continue
+            try:
+                result = self._adapter.get_order(
+                    order_row.symbol, order_row.binance_order_id,
+                    market_type=order_row.market_type or "SPOT",
+                )
+            except TypeError:
+                result = self._adapter.get_order(order_row.symbol, order_row.binance_order_id)
+            except Exception:
+                logger.exception("reconcile get_order failed order_id=%s", order_row.id)
+                continue
+            prev_filled = float(order_row.filled_quantity or 0)
+            self._apply_exchange_result(order_row, result, current_price=float(order_row.avg_fill_price or order_row.price or 0))
+            fill_price = float(order_row.avg_fill_price or order_row.price or 0)
+            new_filled = float(order_row.filled_quantity or 0)
+            delta = new_filled - prev_filled
+            is_close = (
+                order_row.intent in {"CLOSE_LONG", "CLOSE_SHORT", "REDUCE"}
+                or bool(order_row.reduce_only)
+            )
+            if delta > 0 and is_close:
+                position = self._session.get(Position, order_row.position_id) if order_row.position_id else None
+                if position is None or position.trading_mode != trading_mode or position.status != PositionStatus.OPEN.value:
+                    logger.error("reconcile close fill missing open position order_id=%s", order_row.id)
+                    updated += 1
+                    continue
+                exit_price = float(order_row.avg_fill_price or fill_price or position.current_price or position.entry_price)
+                self._apply_close_fill(
+                    position=position, order_row=order_row, filled_qty=delta,
+                    exit_price=exit_price, reason=order_row.intent or "reconcile_close",
+                    decision_id=order_row.ai_decision_id, account_id=account_id,
+                    trading_mode=trading_mode, trace_id=order_row.trace_id,
+                )
+            elif delta > 0 and order_row.intent in {"OPEN_LONG", "OPEN_SHORT", None} and order_row.side in {"BUY", "SELL"}:
+                if order_row.intent in {None, "OPEN_LONG", "OPEN_SHORT"} and not order_row.reduce_only:
+                    sl = float(order_row.stop_loss) if order_row.stop_loss is not None else None
+                    if sl is None or sl <= 0:
+                        logger.error("reconcile fill missing stop_loss, skip position upsert order_id=%s", order_row.id)
+                        updated += 1
+                        continue
+                    if fill_price <= 0:
+                        logger.error("reconcile fill missing price, skip position upsert order_id=%s", order_row.id)
+                        updated += 1
+                        continue
+                    proposal = DecisionProposal(
+                        account_id=account_id, symbol=order_row.symbol, timeframe="reconcile",
+                        action="OPEN_LONG" if (order_row.position_side or "LONG") == "LONG" else "OPEN_SHORT",
+                        confidence=1.0, strategy_mode="manual", source="manual",
+                        stop_loss=sl,
+                        take_profit=float(order_row.take_profit) if order_row.take_profit is not None else None,
+                        market_type=order_row.market_type, asset_class=order_row.asset_class,
+                        leverage=float(order_row.leverage) if order_row.leverage else None,
+                    )
+                    self._upsert_open_position(
+                        order_row=order_row, proposal=proposal, filled_qty=new_filled,
+                        fill_price=fill_price,
+                        account_id=account_id, trading_mode=trading_mode,
+                        decision_id=order_row.ai_decision_id,
+                        position_side=order_row.position_side or "LONG",
+                        trace_id=order_row.trace_id,
+                    )
+            updated += 1
+        return updated
+
+    def _resolve_futures_leverage(self, proposal: DecisionProposal, *, account_id: int) -> float:
+        from src.cruds.account_entity_crud import risk_profile_crud
+        from src.models.symbol_config import SymbolConfig
+        from src.services.execution.futures_risk import default_leverage, effective_max_leverage
+
+        profile = risk_profile_crud.find_active(self._session, account_id=account_id)
+        if profile is None:
+            raise RuntimeError("missing active risk_profile for futures leverage")
+        asset_class = proposal.asset_class
+        cfg = self._session.execute(
+            select(SymbolConfig).where(
+                SymbolConfig.symbol == proposal.symbol,
+                SymbolConfig.market_type == (proposal.market_type or "USDM_PERP"),
+            )
+        ).scalars().first()
+        if not asset_class and cfg is not None:
+            asset_class = cfg.asset_class
+        leverage = float(proposal.leverage) if proposal.leverage is not None else float(default_leverage(profile, asset_class))
+        exchange_cap = self._adapter.get_leverage_bracket_cap(proposal.symbol)
+        if exchange_cap is None:
+            raise RuntimeError("exchange leverage bracket unavailable")
+        override = float(cfg.max_leverage_override) if cfg is not None and cfg.max_leverage_override else None
+        cap = effective_max_leverage(profile=profile, asset_class=asset_class, exchange_cap=exchange_cap, symbol_override=override)
+        if leverage < 1 or leverage > cap:
+            raise RuntimeError(f"leverage {leverage} exceeds cap {cap}")
+        return leverage
+
+    def _prepare_futures(self, proposal: DecisionProposal) -> None:
+        if proposal.leverage is None:
+            raise RuntimeError("futures leverage unresolved")
+        leverage = int(proposal.leverage)
+        margin_mode = proposal.margin_mode or "ISOLATED"
+        try:
+            self._adapter.set_margin_mode(proposal.symbol, margin_mode)
+        except Exception as e:
+            if "No need to change margin type" in str(e) or "-4046" in str(e):
+                pass
+            else:
+                raise RuntimeError(f"set_margin_mode failed: {e}") from e
+        try:
+            self._adapter.set_leverage(proposal.symbol, leverage)
+        except Exception as e:
+            raise RuntimeError(f"set_leverage failed: {e}") from e
+
+    def _apply_exchange_result(self, order_row: Order, result: OrderResult, *, current_price: float) -> None:
+        order_row.binance_order_id = result.exchange_order_id
+        filled = float(result.filled_quantity or 0)
+        order_row.filled_quantity = filled
+        order_row.avg_fill_price = result.avg_fill_price
+        order_row.status = map_exchange_status(result.status, filled, float(order_row.quantity))
+        if order_row.status == OrderStatus.FILLED.value:
+            order_row.filled_at = datetime.now(tz=timezone.utc)
+            if order_row.avg_fill_price is None:
+                order_row.avg_fill_price = current_price
+        self._session.flush()
+        if order_row.status == OrderStatus.FILLED.value:
+            self._publish_outbox(
+                aggregate_id=order_row.id, account_id=order_row.account_id,
+                trading_mode=order_row.trading_mode, trace_id=order_row.trace_id, aggregate_type="order",
+                event=OrderFilled(
+                    order_id=order_row.id, symbol=order_row.symbol,
+                    filled_quantity=filled,
+                    avg_fill_price=float(order_row.avg_fill_price or current_price),
+                ),
+            )
+
+    def _upsert_open_position(
+        self,
+        *,
+        order_row: Order,
+        proposal: DecisionProposal,
+        filled_qty: float,
+        fill_price: float,
+        account_id: int,
+        trading_mode: str,
+        decision_id: int | None,
+        position_side: str,
+        trace_id: str,
+    ) -> Position:
+        existing = None
+        if order_row.position_id:
+            existing = self._session.get(Position, order_row.position_id)
+        if existing is None:
+            existing = self._session.execute(
+                select(Position).where(
+                    Position.account_id == account_id,
+                    Position.trading_mode == trading_mode,
+                    Position.symbol == order_row.symbol,
+                    Position.market_type == (order_row.market_type or "SPOT"),
+                    Position.status == PositionStatus.OPEN.value,
+                )
+            ).scalars().first()
+
+        market_type = order_row.market_type or MarketType.SPOT.value
+        leverage = float(order_row.leverage) if order_row.leverage else None
+        liq = None
+        margin = None
+        if is_futures(market_type) and leverage:
+            liq = estimate_liquidation_price(entry=fill_price, leverage=leverage, side=position_side)
+            margin = (filled_qty * fill_price) / leverage
+
+        created = False
+        if existing is None:
+            existing = Position(
+                account_id=account_id,
+                trading_mode=trading_mode,
+                symbol=order_row.symbol,
+                status=PositionStatus.OPEN.value,
+                side=position_side,
+                quantity=filled_qty,
+                entry_price=fill_price,
+                stop_loss=float(proposal.stop_loss),
+                take_profit=proposal.take_profit,
+                current_price=fill_price,
+                opened_at=datetime.now(tz=timezone.utc),
+                ai_decision_id=decision_id,
+                market_type=market_type,
+                asset_class=order_row.asset_class or proposal.asset_class,
+                leverage=leverage,
+                margin_mode=(proposal.margin_mode or "ISOLATED") if is_futures(market_type) else None,
+                margin_usdt=margin,
+                liquidation_price=liq,
+                position_side=position_side,
+                mark_price=fill_price if is_futures(market_type) else None,
+            )
+            self._session.add(existing)
+            self._session.flush()
+            created = True
+        else:
+            old_qty = float(existing.quantity)
+            # 同一开仓订单的累计成交量直接覆盖为 filled_qty; 加仓场景取较大累计
+            if order_row.position_id == existing.id or order_row.intent in {"OPEN_LONG", "OPEN_SHORT"}:
+                existing.quantity = filled_qty if order_row.position_id in {None, existing.id} else old_qty + (filled_qty - old_qty)
+                if order_row.position_id is None:
+                    existing.quantity = filled_qty
+            existing.entry_price = fill_price
+            existing.current_price = fill_price
+            if margin is not None:
+                existing.margin_usdt = (float(existing.quantity) * fill_price) / (leverage or 1)
+            if liq is not None:
+                existing.liquidation_price = liq
+            self._session.flush()
+
+        order_row.position_id = existing.id
+        self._session.flush()
+        if created:
+            self._publish_outbox(
+                aggregate_id=existing.id, account_id=account_id,
+                trading_mode=trading_mode, trace_id=trace_id, aggregate_type="position",
+                event=PositionOpened(
+                    position_id=existing.id, symbol=existing.symbol,
+                    quantity=float(existing.quantity),
+                    entry_price=float(existing.entry_price),
+                    stop_loss=float(existing.stop_loss),
+                    take_profit=float(existing.take_profit) if existing.take_profit else None,
+                ),
+            )
+        return existing
+
+    def _apply_close_fill(
+        self,
+        *,
+        position: Position,
+        order_row: Order,
+        filled_qty: float,
+        exit_price: float,
+        reason: str,
+        decision_id: int | None,
+        account_id: int,
+        trading_mode: str,
+        trace_id: str,
+    ) -> Trade:
+        remaining = float(position.quantity) - filled_qty
+        fully_closed = remaining <= 1e-12
+        if fully_closed:
+            position.status = PositionStatus.CLOSED.value
+            position.closed_at = datetime.now(tz=timezone.utc)
+            position.quantity = 0
+            position.close_state = None
+        else:
+            position.quantity = remaining
+            if position.leverage:
+                position.margin_usdt = (remaining * float(position.entry_price)) / float(position.leverage)
         position.current_price = exit_price
         self._session.flush()
 
-        # Trade 记录
         entry = float(position.entry_price)
-        qty = float(position.quantity)
-        pnl = (exit_price - entry) * qty
-        pnl_pct = (exit_price - entry) / entry if entry > 0 else 0.0
-        # SQLite 不持久化 timezone, 读回来可能是 naive; 统一按 UTC 处理避免减法错。
+        side_label = position.position_side or position.side or "LONG"
+        if side_label == "SHORT":
+            pnl = (entry - exit_price) * filled_qty
+            pnl_pct = (entry - exit_price) / entry if entry > 0 else 0.0
+        else:
+            pnl = (exit_price - entry) * filled_qty
+            pnl_pct = (exit_price - entry) / entry if entry > 0 else 0.0
         opened_at = ensure_aware(position.opened_at)
-        closed_at = ensure_aware(position.closed_at)
+        closed_at = datetime.now(tz=timezone.utc)
         holding_seconds = int((closed_at - opened_at).total_seconds()) if opened_at else 0
 
         trade = Trade(
             account_id=account_id, trading_mode=trading_mode,
-            position_id=position.id, symbol=position.symbol, side="LONG",
-            quantity=qty, entry_price=entry, exit_price=exit_price,
-            pnl=pnl, pnl_pct=pnl_pct, exit_reason=reason,
+            position_id=position.id, symbol=position.symbol, side=side_label,
+            quantity=filled_qty, entry_price=entry, exit_price=exit_price,
+            pnl=pnl, pnl_pct=pnl_pct, exit_reason=reason if fully_closed else "partial",
             opened_at=opened_at, closed_at=closed_at,
             holding_seconds=holding_seconds,
             ai_decision_id=decision_id,
             close_order_id=order_row.id,
+            market_type=position.market_type or "SPOT",
+            asset_class=position.asset_class,
+            position_side=side_label,
+            leverage=position.leverage,
         )
         self._session.add(trade)
         self._session.flush()
 
-        # 事件
-        self._publish_outbox(
-            aggregate_id=position.id, account_id=account_id,
-            trading_mode=trading_mode, trace_id=trace_id, aggregate_type="position",
-            event=PositionClosed(
-                position_id=position.id, exit_price=exit_price,
-                exit_reason=reason,
-            ),
-        )
+        if fully_closed:
+            self._publish_outbox(
+                aggregate_id=position.id, account_id=account_id,
+                trading_mode=trading_mode, trace_id=trace_id, aggregate_type="position",
+                event=PositionClosed(
+                    position_id=position.id, exit_price=exit_price,
+                    exit_reason=reason,
+                ),
+            )
         self._publish_outbox(
             aggregate_id=trade.id, account_id=account_id,
             trading_mode=trading_mode, trace_id=trace_id, aggregate_type="trade",
             event=TradeClosed(
                 trade_id=trade.id, symbol=position.symbol,
-                pnl=pnl, pnl_pct=pnl_pct, exit_reason=reason,
+                pnl=pnl, pnl_pct=pnl_pct, exit_reason=trade.exit_reason,
             ),
         )
         return trade
-
-    # ----- 内部 ---------------------------------------------------------
 
     def _publish_outbox(
         self, *, aggregate_id, account_id, trading_mode, trace_id,

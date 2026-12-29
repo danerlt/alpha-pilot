@@ -127,7 +127,7 @@ async def test_last_unsubscribe_tears_down_hub():
         throttle_seconds=0.05,
     )
     q = await mgr.subscribe("BTCUSDT")
-    assert mgr.active_symbols() == ["BTCUSDT"]
+    assert mgr.active_symbols() == ["BTCUSDT:SPOT"]
     await mgr.unsubscribe("BTCUSDT", q)
     assert mgr.active_symbols() == []
     await mgr.shutdown()

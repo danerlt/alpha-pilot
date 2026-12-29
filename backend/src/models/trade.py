@@ -3,7 +3,7 @@
 from sqlalchemy import BigInteger, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.common.enums import TradingMode
+from src.common.enums import MarketType, TradingMode
 from src.models.base import Base
 
 
@@ -30,3 +30,8 @@ class Trade(Base):
     ai_decision_id: Mapped[int | None] = mapped_column(BigInteger)
     open_order_id: Mapped[int | None] = mapped_column(BigInteger)
     close_order_id: Mapped[int | None] = mapped_column(BigInteger)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default=MarketType.SPOT.value, server_default="SPOT")
+    asset_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    position_side: Mapped[str] = mapped_column(String(10), nullable=False, default="LONG", server_default="LONG")
+    leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    funding_pnl: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)

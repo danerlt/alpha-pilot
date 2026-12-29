@@ -60,6 +60,36 @@ class OrderRequest(BaseModel):
     quantity: float
     price: float | None = None  # required for LIMIT
     client_order_id: str | None = None  # trace_id carrier for idempotency
+    market_type: Literal["SPOT", "USDM_PERP", "USDM_DELIVERY"] = "SPOT"
+    reduce_only: bool = False
+    position_side: Literal["LONG", "SHORT"] | None = None
+    leverage: float | None = None
+    margin_mode: Literal["ISOLATED", "CROSS"] | None = None
+
+
+class ExchangeFilters(BaseModel):
+    symbol: str
+    market_type: str
+    status: str = "TRADING"
+    step_size: float = 0.00000001
+    tick_size: float = 0.00000001
+    min_qty: float = 0.0
+    min_notional: float = 0.0
+    max_leverage: float | None = None
+
+
+class FuturesWallet(BaseModel):
+    wallet_usdt: float = 0.0
+    available_usdt: float = 0.0
+    margin_used: float = 0.0
+    unrealized_pnl: float = 0.0
+
+
+class FundingIncome(BaseModel):
+    symbol: str
+    rate: float
+    payment_usdt: float
+    funding_time: datetime
 
 
 class OrderResult(BaseModel):

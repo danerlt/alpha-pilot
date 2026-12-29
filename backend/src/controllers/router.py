@@ -37,6 +37,7 @@ from src.controllers.api.v1.strategy.strategy_scores import router as _strategy_
 # ── system 域 ──────────────────────────────────────────────────────────
 from src.controllers.api.v1.system.admin import router as _admin_router
 from src.controllers.api.v1.system.auth import router as _auth_router
+from src.controllers.api.v1.system.engine import router as _engine_router
 from src.controllers.api.v1.system.health import router as _health_router
 from src.controllers.api.v1.system.runtime_config import router as _runtime_config_router
 from src.controllers.api.v1.system.settings import router as _settings_router
@@ -52,6 +53,7 @@ from src.controllers.dependencies import (  # noqa: F401
 
 router = APIRouter()
 router.include_router(_health_router)
+router.include_router(_engine_router)
 router.include_router(_auth_router)
 router.include_router(_admin_router)
 router.include_router(_positions_router)

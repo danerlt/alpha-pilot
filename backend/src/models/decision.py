@@ -36,3 +36,6 @@ class AIDecision(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="ai_trader")
     factor_snapshot_id: Mapped[int | None] = mapped_column(BigInteger)
+    market_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    asset_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)

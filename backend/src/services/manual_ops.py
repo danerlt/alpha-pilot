@@ -49,16 +49,20 @@ class ManualOpsService:
         reason: str,
         operator_user_id: int,
         trading_mode: str = "testnet",
+        quantity: float | None = None,
     ) -> Trade | None:
-        """关闭指定持仓。"""
+        """关闭指定持仓。quantity 为空则全平; 仅处理当前 trading_mode。"""
         position = self._session.get(Position, position_id)
         if position is None or position.status != PositionStatus.OPEN.value:
             return None
+        if position.trading_mode != trading_mode:
+            return None
         executor = OrderExecutor(self._session, self._adapter, outbox=self._outbox)
-        trade = executor.close_long(
+        trade = executor.close_position(
             position=position, reason=f"manual:{reason}",
             decision_id=None,
             account_id=position.account_id, trading_mode=position.trading_mode,
+            quantity=quantity,
         )
         self._audit_and_emit(
             action="manual_close_position",
@@ -87,7 +91,7 @@ class ManualOpsService:
         executor = OrderExecutor(self._session, self._adapter, outbox=self._outbox)
         closed: list[int] = []
         for pos in positions:
-            trade = executor.close_long(
+            trade = executor.close_position(
                 position=pos, reason=f"manual_close_all:{reason}",
                 decision_id=None,
                 account_id=account_id, trading_mode=trading_mode,

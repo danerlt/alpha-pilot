@@ -47,6 +47,12 @@ def session():
             user_template="user ${current_price}",
             active=True,
         ))
+        from src.models.symbol_config import SymbolConfig
+        s.add(SymbolConfig(
+            symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+            asset_class="CRYPTO", market_type="SPOT", exchange_symbol="BTCUSDT",
+            step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+        ))
         s.flush()
         yield s
 
@@ -106,6 +112,9 @@ class _PipelineAdapter(ExchangeAdapter):
     def get_order(self, s, oid): raise NotImplementedError
     def cancel_order(self, s, oid): raise NotImplementedError
     def get_balance(self, asset): return 10_000.0 if asset == "USDT" else 0.0
+    def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT"):
+        from src.core.exchange.types import ExchangeFilters
+        return ExchangeFilters(symbol=symbol, market_type=market_type, step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5.0)
 
 
 VALID_OPEN_LONG = json.dumps({
@@ -338,3 +347,27 @@ def test_pipeline_publishes_account_snapshot_event(session, profile):
     assert len(snap_events) == 1
     payload = snap_events[0].payload_json["payload"]
     assert "total_balance_usdt" in payload and "daily_pnl_pct" in payload
+
+
+def test_pipeline_runs_configured_perp_market_type(session, profile):
+    from src.models.symbol_config import SymbolConfig
+
+    session.add(SymbolConfig(
+        symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", enabled=True,
+        asset_class="CRYPTO", market_type="USDM_PERP", exchange_symbol="BTCUSDT",
+        step_size=0.00001, tick_size=0.01, min_qty=0.00001, min_notional=5,
+    ))
+    session.commit()
+    adapter = _PipelineAdapter(ticker_price=50_000.0, fill_price=50_000.0)
+    llm = MockLLMClient(canned_response=VALID_OPEN_LONG)
+    summary = run_strategy_pipeline_once(
+        db=session, account_id=1, trading_mode="testnet",
+        adapter=adapter, llm_client=llm, risk_profile=profile,
+        symbols=[{"symbol": "BTCUSDT", "market_type": "USDM_PERP", "asset_class": "CRYPTO"}],
+        timeframes=["1h"],
+    )
+    assert "BTCUSDT:USDM_PERP:1h" in summary
+    decision = session.execute(select(AIDecision).order_by(AIDecision.id.desc())).scalars().first()
+    assert decision is not None
+    assert decision.market_type == "USDM_PERP"
+    assert decision.asset_class == "CRYPTO"
