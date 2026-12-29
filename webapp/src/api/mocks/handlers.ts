@@ -151,7 +151,7 @@ export const handlers = [
     }
     const id = String(params.id);
     const order = mock.mockOrders.find((o) => String(Number(o.id.replace(/\D/g, "")) || 1) === id);
-    if (!order) return fail("600018", "订单不存在，无法撤销");
+    if (!order) return fail("400005", "订单不存在，无法撤销");
     if (order.status === "FILLED") return fail("600018", "订单已成交，无法撤销");
     if (order.status === "FAILED") return fail("600018", "订单已失败，无法撤销");
     if (order.status === "CANCELED" || cancelledOrderIds.has(id)) {
@@ -313,7 +313,9 @@ export const handlers = [
     const url = new URL(request.url);
     const symbol = url.searchParams.get("symbol") ?? "BTCUSDT";
     const marketType = (url.searchParams.get("market_type") ?? "SPOT") as "SPOT" | "USDM_PERP" | "USDM_DELIVERY";
-    return ok(wire.toWireTicker(mock.genTicker(symbol, marketType)));
+    const ticker = wire.toWireTicker(mock.genTicker(symbol, marketType));
+    const { market_type: _ignored, ...withoutMarketType } = ticker;
+    return ok(withoutMarketType);
   }),
   // 盘口/逐笔走 /ws/market（marketStream.ts 的 mock 分支），无 REST 端点
 
@@ -648,8 +650,12 @@ export const handlers = [
     engineState.state = "paused";
     return ok({ ok: true });
   }),
-  http.post("/api/commands/resume", async () => {
+  http.post("/api/commands/resume", async ({ request }) => {
     await delay(300);
+    const body = (await request.json()) as { confirmation?: string; reason?: string };
+    if (body.confirmation !== "RESUME") {
+      return fail("400002", "must confirm with 'RESUME'");
+    }
     engineState.state = "active";
     return ok({ state: "active" });
   }),

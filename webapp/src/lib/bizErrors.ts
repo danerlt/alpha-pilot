@@ -22,22 +22,27 @@ const CODE_MESSAGES: Record<string, string> = {
   "600015": "交易规则校验失败",
   "600016": "标的停牌、拆股或下架，禁止开仓",
   "600017": "止损相对强平价不合法",
-  "600018": "订单已成交或不存在，无法撤销",
+  "600018": "订单不可撤销",
   "600019": "硬风控修改缺少确认",
   "600020": "交割能力未启用",
 };
 
 export function bizErrorMessage(err: unknown, fallback = "请求失败"): string {
   if (err instanceof ApiError) {
+    if (err.message) return err.message;
     const mapped = err.code ? CODE_MESSAGES[err.code] : undefined;
-    if (err.code === "600018") return err.message || "订单已成交，无法撤销";
-    if (mapped && err.message && err.message !== mapped) return `${mapped}：${err.message}`;
-    return mapped ?? err.message ?? fallback;
+    return mapped ?? fallback;
   }
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }
 
-export function isFilledCancelError(err: unknown): boolean {
-  return err instanceof ApiError && err.code === "600018";
+/** 撤单失败：优先后端 message；没有 message 时再按 600018 / 400005 区分。 */
+export function cancelErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.message) return err.message;
+    if (err.code === "400005") return "订单不存在，无法撤销";
+    if (err.code === "600018") return "订单不可撤销";
+  }
+  return bizErrorMessage(err, "撤单失败");
 }

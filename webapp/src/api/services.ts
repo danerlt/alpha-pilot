@@ -188,7 +188,7 @@ export const marketApi = {
   ticker: (symbol: string, marketType: MarketType) =>
     http<WireTicker>(
       `/api/market/ticker?symbol=${encodeURIComponent(symbol)}&market_type=${encodeURIComponent(marketType)}`,
-    ).then(fromWireTicker),
+    ).then((w) => fromWireTicker(w, marketType)),
   // 盘口/逐笔走 /ws/market 行情流，见 marketStream.ts
 };
 
@@ -435,7 +435,7 @@ export const commandsApi = {
   resume: (reason = "manual_resume") =>
     http<{ state?: string; ok?: boolean }>("/api/commands/resume", {
       method: "POST",
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, confirmation: "RESUME" }),
     }),
   killSwitch: () =>
     http<WireKillSwitch>("/api/commands/kill-switch").then(fromWireKillSwitch),

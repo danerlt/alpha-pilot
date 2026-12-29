@@ -58,3 +58,18 @@ export function clampLeverage(value: number, assetClass: AssetClass | null | und
 export function symbolKey(symbol: string, marketType: MarketType): string {
   return `${symbol}::${marketType}`;
 }
+
+/**
+ * 下单方向。后端 REDUCE 判断：
+ * - intent=REDUCE 且 side=BUY → 查找空头
+ * - intent=REDUCE 且 side=SELL → 查找多头
+ * 因此持有多头减仓发 SELL，持有空头减仓发 BUY。
+ */
+export function orderSideForIntent(
+  intent: OrderIntent,
+  holdingSide: PositionSide | null | undefined,
+): "BUY" | "SELL" {
+  if (intent === "REDUCE") return holdingSide === "SHORT" ? "BUY" : "SELL";
+  if (intent === "OPEN_LONG" || intent === "CLOSE_SHORT") return "BUY";
+  return "SELL";
+}

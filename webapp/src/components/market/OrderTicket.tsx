@@ -17,6 +17,7 @@ import {
   isFutures,
   leverageCap,
   marketTypeLabel,
+  orderSideForIntent,
 } from "@/lib/market";
 import { Card, Dot, Pill } from "@/components/ui/atoms";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -85,15 +86,15 @@ export function OrderTicket({
     setPlaceError(null);
   }, [symbol, marketType, assetClass]);
 
-  const side: "BUY" | "SELL" =
-    intent === "OPEN_LONG" || intent === "CLOSE_SHORT" ? "BUY" : "SELL";
+  const effectiveIntent = reduceOnly ? "REDUCE" : intent;
+  const side: "BUY" | "SELL" = orderSideForIntent(effectiveIntent, holdingSide);
 
   const payload = useMemo<OrderTicketPayload>(
     () => ({
       symbol,
       marketType,
       side,
-      intent: reduceOnly ? "REDUCE" : intent,
+      intent: effectiveIntent,
       type,
       qty: parseFloat(qty) || 0,
       price: type === "MARKET" ? undefined : parseFloat(priceStr) || undefined,
@@ -103,7 +104,7 @@ export function OrderTicket({
       marginMode: futures ? "ISOLATED" : undefined,
       reduceOnly: reduceOnly || intent === "REDUCE" || intent === "CLOSE_LONG" || intent === "CLOSE_SHORT",
     }),
-    [symbol, marketType, side, intent, type, qty, priceStr, sl, tp, leverage, futures, assetClass, reduceOnly],
+    [symbol, marketType, side, effectiveIntent, type, qty, priceStr, sl, tp, leverage, futures, assetClass, reduceOnly],
   );
 
   useEffect(() => {

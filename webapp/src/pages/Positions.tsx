@@ -18,7 +18,7 @@ import { ordersApi, positionsApi } from "@/api/services";
 import type { Order, Position, PrecheckResult } from "@/api/types";
 import { fmt, fmtSigned } from "@/lib/format";
 import { guardDisplay } from "@/lib/guardLabels";
-import { bizErrorMessage, isFilledCancelError } from "@/lib/bizErrors";
+import { bizErrorMessage, cancelErrorMessage } from "@/lib/bizErrors";
 
 export default function Positions() {
   const queryClient = useQueryClient();
@@ -121,7 +121,7 @@ export default function Positions() {
       if (res.message) setActionNote(res.message);
       reload();
     } catch (e) {
-      setActionError(isFilledCancelError(e) ? "订单已成交，无法撤销" : bizErrorMessage(e, "撤单失败"));
+      setActionError(cancelErrorMessage(e));
     } finally {
       setBusy(false);
     }

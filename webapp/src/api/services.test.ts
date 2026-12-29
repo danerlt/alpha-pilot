@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
 import { server } from "@/test/setup";
 import { ApiError } from "./client";
-import { authApi, commandsApi, ordersApi, positionsApi, strategyApi } from "./services";
+import { authApi, commandsApi, marketApi, ordersApi, positionsApi, strategyApi } from "./services";
 
 describe("守卫预检（拒绝路径必测）", () => {
   it("开仓未设止损 → REJECT，sl_distance 项 fail（soft）", async () => {
@@ -128,6 +128,31 @@ describe("第一阶段契约调用", () => {
       confirmation: "EMERGENCY STOP",
       cancel_open_orders: true,
     });
+  });
+
+  it("永续 ticker 响应缺少 market_type 时仍返回合约字段", async () => {
+    const ticker = await marketApi.ticker("BTCUSDT", "USDM_PERP");
+    expect(ticker.marketType).toBe("USDM_PERP");
+    expect(ticker.fundingRate).not.toBeNull();
+    expect(ticker.markPrice).not.toBeNull();
+    expect(ticker.openInterest).not.toBeNull();
+  });
+
+  it("人工恢复请求带上 confirmation: RESUME", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/commands/resume", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          success: true,
+          code: "0",
+          message: "ok",
+          data: { state: "active" },
+        });
+      }),
+    );
+    await commandsApi.resume("manual_resume");
+    expect(body).toMatchObject({ confirmation: "RESUME", reason: "manual_resume" });
   });
 
   it("修改硬风控走 POST /api/risk/limits 且带确认口令", async () => {

@@ -47,6 +47,7 @@ import {
   asMarketType,
   asPositionSide,
   type MarginMode,
+  type MarketType,
   type OrderIntent,
 } from "@/lib/market";
 import { formatLimitPct } from "@/lib/limits";
@@ -404,8 +405,9 @@ export function fromWireKline(w: WireKline): Kline {
   };
 }
 
-export function fromWireTicker(w: WireTicker): Ticker {
-  const marketType = asMarketType(w.market_type);
+export function fromWireTicker(w: WireTicker, requestMarketType: MarketType = "SPOT"): Ticker {
+  // 契约 §6.9 用查询参数 market_type 区分市场；响应可以不带回该字段。
+  const marketType = requestMarketType;
   const futures = marketType !== "SPOT";
   return {
     symbol: w.symbol,
