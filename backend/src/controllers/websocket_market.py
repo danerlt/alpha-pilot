@@ -1,6 +1,6 @@
 """/ws/market — 行情 WS 代理端点 (handoff P2b)。
 
-协议: ws://host/ws/market?token=<jwt>&symbol=BTCUSDT
+协议: ws://host/ws/market?token=<jwt>&symbol=BTCUSDT&market_type=SPOT
   - 一连接一 symbol (前端换 symbol 重连)
   - 鉴权同 /ws: 4401 未认证 / 4403 用户停用
   - symbol 必须在 symbol_config 且 enabled, 否则 4404 (防任意字符串透传上游)
@@ -21,20 +21,19 @@ from src.services.execution.market_stream import get_market_stream_manager
 logger = logging.getLogger(__name__)
 
 
-def _verify_symbol_enabled(symbol: str) -> None:
-    """symbol 必须存在于 symbol_config 且 enabled; 否则 4404。"""
+def _verify_symbol_enabled(symbol: str, market_type: str) -> None:
+    """symbol + market_type 必须存在于 symbol_config 且 enabled; 否则 4404。"""
     from src.models.symbol_config import SymbolConfig
 
     SessionLocal = get_session_factory()
     session = SessionLocal()
     try:
-        row = (
-            session.query(SymbolConfig)
-            .filter(SymbolConfig.symbol == symbol)
-            .first()
-        )
+        q = session.query(SymbolConfig).filter(SymbolConfig.symbol == symbol)
+        if market_type:
+            q = q.filter(SymbolConfig.market_type == market_type)
+        row = q.first()
         if row is None or not row.enabled:
-            raise WebSocketException(code=4404, reason=f"symbol not enabled: {symbol}")
+            raise WebSocketException(code=4404, reason=f"symbol not enabled: {symbol} {market_type}")
     finally:
         session.close()
 
@@ -49,11 +48,14 @@ async def market_websocket_endpoint(ws: WebSocket) -> None:
     symbol = (ws.query_params.get("symbol") or "").upper().strip()
     if not symbol or len(symbol) > 20 or not symbol.isalnum():
         raise WebSocketException(code=4404, reason="invalid symbol")
-    _verify_symbol_enabled(symbol)
+    market_type = (ws.query_params.get("market_type") or "SPOT").upper().strip()
+    if market_type not in {"SPOT", "USDM_PERP", "USDM_DELIVERY"}:
+        raise WebSocketException(code=4404, reason=f"invalid market_type: {market_type}")
+    _verify_symbol_enabled(symbol, market_type)
 
     await ws.accept()
     manager = get_market_stream_manager()
-    queue = await manager.subscribe(symbol)
+    queue = await manager.subscribe(symbol, market_type=market_type)
 
     async def _pump() -> None:
         while True:
@@ -75,4 +77,4 @@ async def market_websocket_endpoint(ws: WebSocket) -> None:
             await sender
         except (asyncio.CancelledError, Exception):  # noqa: BLE001
             pass
-        await manager.unsubscribe(symbol, queue)
+        await manager.unsubscribe(symbol, queue, market_type=market_type)

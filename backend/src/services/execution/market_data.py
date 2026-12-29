@@ -62,6 +62,7 @@ class MarketDataService:
                 Candle.trading_mode == trading_mode,
                 Candle.symbol == symbol,
                 Candle.timeframe == timeframe,
+                Candle.market_type == market_type,
                 Candle.open_time.in_(open_times),
             )
         )
@@ -72,6 +73,7 @@ class MarketDataService:
                 trading_mode=trading_mode,
                 symbol=symbol,
                 timeframe=timeframe,
+                market_type=market_type,
                 open_time=k.open_time,
                 open=k.open,
                 high=k.high,

@@ -27,13 +27,14 @@ def get_klines(
     symbol: str = Query(min_length=1, max_length=20),
     interval: str = Query(default="1h", max_length=10),
     limit: int = Query(default=200, ge=1, le=1000),
+    market_type: str | None = Query(default=None, description="SPOT / USDM_PERP / USDM_DELIVERY; 省略时按 SPOT 兼容"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     adapter=Depends(get_adapter),
 ):
-    """K线查询 (要求登录): DB 新鲜够量走库, 否则交易所直取。"""
+    """K线查询 (要求登录): DB 新鲜够量走库, 否则交易所直取。可按 market_type 区分现货与永续。"""
     return MarketQueryService(db, adapter).get_klines(
-        trading_mode=_trading_mode(), symbol=symbol, interval=interval, limit=limit,
+        trading_mode=_trading_mode(), symbol=symbol, interval=interval, limit=limit, market_type=market_type,
     )
 
 

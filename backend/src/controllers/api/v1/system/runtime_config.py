@@ -139,6 +139,10 @@ def update_runtime_config(
         master_key=base_settings.APP_CONFIG_MASTER_KEY,
         default_trading_mode=base_settings.TRADING_MODE,
     )
+    if payload.trading_mode is not None and hasattr(db, "execute"):
+        from src.services.system.engine_heartbeat import ensure_grace
+        ensure_grace(db, trading_mode=payload.trading_mode.value)
+        db.commit()
     # ADR-0001 P2: 广播变更，其它进程订到即重载
     from src.services.system.config_pubsub import publish_config_changed
 

@@ -32,9 +32,9 @@ def client():
 
     from types import SimpleNamespace
 
-    from src.controllers.dependencies import require_admin
+    from src.controllers.dependencies import get_current_user
 
-    app.dependency_overrides[require_admin] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
         id=1, username="admin_test", role="admin", status="active",
     )
 
@@ -74,10 +74,68 @@ def test_get_task_not_found_returns_business_error(client):
 
 
 def test_get_task_rejects_anonymous():
-    """不 override require_admin 时, 匿名访问 → 业务异常 AUTH_ERROR (HTTP 200 + 400003)。"""
+    """不 override get_current_user 时, 匿名访问 → 业务异常 AUTH_ERROR (HTTP 200 + 400003)。"""
     cli = TestClient(app)
     r = cli.get("/api/tasks/1")
     assert r.status_code == 200
     body = r.json()
     assert body["success"] is False
     assert body["code"] == "400003"
+
+
+def _role_client(engine, role: str) -> TestClient:
+    from types import SimpleNamespace
+
+    from src.controllers.dependencies import get_current_user
+
+    def _override():
+        s = Session(engine)
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = _override
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=2, username=role, role=role, status="active",
+    )
+    return TestClient(app)
+
+
+def test_trader_can_read_emergency_stop_task(client):
+    _, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(task_type="EMERGENCY_STOP", payload={}, status="SUCCESS", attempts=1, trading_mode="testnet")
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    cli = _role_client(engine, "trader")
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.json()["success"] is True
+    assert r.json()["data"]["task_type"] == "EMERGENCY_STOP"
+
+
+def test_viewer_cannot_read_emergency_stop_task(client):
+    _, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(task_type="EMERGENCY_STOP", payload={}, status="SUCCESS", attempts=1, trading_mode="testnet")
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    cli = _role_client(engine, "viewer")
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "400004"
+
+
+def test_trader_cannot_read_non_emergency_task(client):
+    _, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(task_type="MANUAL_CLOSE_ALL", payload={}, status="SUCCESS", attempts=1, trading_mode="testnet")
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    cli = _role_client(engine, "trader")
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "400004"

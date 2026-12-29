@@ -21,7 +21,8 @@ class Candle(Base):
     low: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
     close: Mapped[float] = mapped_column(Numeric(20, 8), nullable=False)
     volume: Mapped[float] = mapped_column(Numeric(30, 8), nullable=False)
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default="SPOT", server_default="SPOT")
 
     __table_args__ = (
-        Index("ix_candles_symbol_timeframe_open_time", "symbol", "timeframe", "open_time", unique=True),
+        Index("ix_candles_symbol_market_timeframe_open_time", "symbol", "market_type", "timeframe", "open_time", unique=True),
     )

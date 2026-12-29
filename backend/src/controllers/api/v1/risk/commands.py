@@ -21,7 +21,7 @@ from src.common.api_response import api_response
 from src.common.exception.errors import DBException, ParamsException
 from src.common.response.response_code import ErrorCode
 from src.configs.app_configs import get_settings
-from src.controllers.dependencies import get_adapter, require_admin
+from src.controllers.dependencies import get_adapter
 from src.db.session import get_db
 from src.schemas.command import (
     CloseAllCreate,
@@ -197,6 +197,6 @@ def resume(
 @api_response()
 def kill_switch_state(
     db: Session = Depends(get_db),
-    current_admin=Depends(require_admin),
+    current_user=Depends(require_permission("trade.engine_toggle")),
 ):
     return {"state": KillSwitchService(db).state()}

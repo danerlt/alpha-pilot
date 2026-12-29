@@ -40,22 +40,29 @@ class MarketQueryService:
         interval: str,
         limit: int,
         account_id: int = 1,
+        market_type: str | None = None,
     ) -> list[dict]:
         if interval not in _INTERVAL_SECONDS:
             raise ParamsException(
                 f"interval 必须是 {sorted(_INTERVAL_SECONDS)} 之一, got {interval!r}"
             )
+        mt = (market_type or "SPOT").upper()
+        if mt not in {"SPOT", "USDM_PERP", "USDM_DELIVERY"}:
+            raise ParamsException(f"非法 market_type: {market_type}")
 
         rows = candle_crud.find_latest(
             self._session,
             account_id=account_id, trading_mode=trading_mode,
-            symbol=symbol, timeframe=interval, limit=limit,
+            symbol=symbol, timeframe=interval, limit=limit, market_type=mt,
         )
         if self._db_is_sufficient(rows, interval=interval, limit=limit):
             return [self._candle_to_dict(c) for c in rows]
 
         try:
-            klines = self._adapter.get_klines(symbol, interval, limit=limit)
+            try:
+                klines = self._adapter.get_klines(symbol, interval, limit=limit, market_type=mt)
+            except TypeError:
+                klines = self._adapter.get_klines(symbol, interval, limit=limit)
             return [
                 {
                     "open_time": k.open_time.isoformat(),

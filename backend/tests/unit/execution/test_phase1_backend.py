@@ -152,12 +152,12 @@ def test_g04_cancel_filled_and_missing(session):
             confirmation="CANCEL ORDER", reason="x",
         )
     assert ei.value.code == "600018"
-    from src.common.exception.errors import DBException
-    with pytest.raises(DBException):
+    with pytest.raises(BusinessRuleException) as missing:
         OrderCancelService(session, adapter).cancel(
             order_id=99999, trading_mode="testnet", operator_user_id=1,
             confirmation="CANCEL ORDER", reason="x",
         )
+    assert missing.value.code == "600018"
 
 
 def test_g04_cancel_idempotent(session):

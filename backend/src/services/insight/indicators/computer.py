@@ -70,6 +70,7 @@ class IndicatorComputer:
         symbol: str,
         timeframe: str,
         limit: int = MIN_CANDLES_FOR_FULL_INDICATORS,
+        market_type: str = "SPOT",
     ) -> tuple[IndicatorValues, int | None]:
         """Fetch the most recent `limit` candles, compute indicators, persist snapshot.
 
@@ -84,6 +85,7 @@ class IndicatorComputer:
                 Candle.trading_mode == trading_mode,
                 Candle.symbol == symbol,
                 Candle.timeframe == timeframe,
+                Candle.market_type == market_type,
             )
             .order_by(Candle.open_time.desc())
             .limit(limit)

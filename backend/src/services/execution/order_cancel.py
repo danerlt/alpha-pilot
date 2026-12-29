@@ -4,7 +4,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from src.common.enums import OrderStatus
-from src.common.exception.errors import BusinessRuleException, DBException
+from src.common.exception.errors import BusinessRuleException
 from src.common.response.response_code import ErrorCode
 from src.core.exchange.adapter import ExchangeAdapter
 from src.models.audit_log import AuditLog
@@ -33,7 +33,7 @@ class OrderCancelService:
 
         order = self._session.get(Order, order_id)
         if order is None or order.trading_mode != trading_mode or order.account_id != account_id:
-            raise DBException(error_code=ErrorCode.NOT_FOUND, message="订单不存在")
+            raise BusinessRuleException("订单不存在或不可撤销", ErrorCode.ORDER_NOT_CANCELLABLE)
 
         if order.status == OrderStatus.CANCELLED.value:
             return {

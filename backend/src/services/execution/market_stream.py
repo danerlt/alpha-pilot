@@ -60,16 +60,26 @@ def _normalize_stream_message(
     return None, None
 
 
-async def _binance_upstream(symbol: str, *, testnet: bool) -> AsyncIterator[dict]:
+def _hub_key(symbol: str, market_type: str = "SPOT") -> str:
+    return f"{symbol}:{market_type or 'SPOT'}"
+
+
+async def _binance_upstream(symbol: str, *, testnet: bool, market_type: str = "SPOT") -> AsyncIterator[dict]:
     """真实上游: 连 Binance combined stream, 断线指数退避重连。"""
     import websockets
 
     # 注意 spot testnet 的行情 WS 在独立域名 stream.testnet.binance.vision
     # (testnet.binance.vision 只有 REST, WS 握手 404 — e2e 验收抓到的坑)
-    base = (
-        "wss://stream.testnet.binance.vision/stream"
-        if testnet else "wss://stream.binance.com:9443/stream"
-    )
+    if market_type == "SPOT":
+        base = (
+            "wss://stream.testnet.binance.vision/stream"
+            if testnet else "wss://stream.binance.com:9443/stream"
+        )
+    else:
+        base = (
+            "wss://stream.binancefuture.com/stream"
+            if testnet else "wss://fstream.binance.com/stream"
+        )
     s = symbol.lower()
     url = f"{base}?streams={s}@ticker/{s}@depth10@100ms/{s}@trade"
     backoff = 1.0
@@ -117,13 +127,13 @@ class MarketStreamManager:
     def __init__(
         self,
         *,
-        upstream_factory: Callable[[str], AsyncIterator[dict]] | None = None,
+        upstream_factory: Callable[..., AsyncIterator[dict]] | None = None,
         throttle_seconds: float = 0.25,
         queue_maxsize: int = 100,
         testnet: bool = True,
     ):
         self._upstream_factory = upstream_factory or (
-            lambda symbol: _binance_upstream(symbol, testnet=testnet)
+            lambda symbol, market_type="SPOT": _binance_upstream(symbol, testnet=testnet, market_type=market_type)
         )
         self._throttle = throttle_seconds
         self._queue_maxsize = queue_maxsize
@@ -133,26 +143,28 @@ class MarketStreamManager:
     def active_symbols(self) -> list[str]:
         return sorted(self._hubs)
 
-    async def subscribe(self, symbol: str) -> asyncio.Queue:
+    async def subscribe(self, symbol: str, *, market_type: str = "SPOT") -> asyncio.Queue:
+        key = _hub_key(symbol, market_type)
         async with self._lock:
-            hub = self._hubs.get(symbol)
+            hub = self._hubs.get(key)
             if hub is None:
                 hub = _SymbolHub()
-                hub.consume_task = asyncio.create_task(self._consume(symbol, hub))
+                hub.consume_task = asyncio.create_task(self._consume(symbol, hub, market_type=market_type))
                 hub.flush_task = asyncio.create_task(self._flush_loop(symbol, hub))
-                self._hubs[symbol] = hub
+                self._hubs[key] = hub
             q: asyncio.Queue = asyncio.Queue(maxsize=self._queue_maxsize)
             hub.subscribers.add(q)
             return q
 
-    async def unsubscribe(self, symbol: str, queue: asyncio.Queue) -> None:
+    async def unsubscribe(self, symbol: str, queue: asyncio.Queue, *, market_type: str = "SPOT") -> None:
+        key = _hub_key(symbol, market_type)
         async with self._lock:
-            hub = self._hubs.get(symbol)
+            hub = self._hubs.get(key)
             if hub is None:
                 return
             hub.subscribers.discard(queue)
             if not hub.subscribers:
-                await self._teardown_hub(symbol, hub)
+                await self._teardown_hub(key, hub)
 
     async def shutdown(self) -> None:
         async with self._lock:
@@ -172,9 +184,13 @@ class MarketStreamManager:
                     pass
         logger.info("market hub torn down: %s", symbol)
 
-    async def _consume(self, symbol: str, hub: _SymbolHub) -> None:
+    async def _consume(self, symbol: str, hub: _SymbolHub, *, market_type: str = "SPOT") -> None:
         try:
-            async for raw in self._upstream_factory(symbol):
+            try:
+                stream = self._upstream_factory(symbol, market_type=market_type)
+            except TypeError:
+                stream = self._upstream_factory(symbol)
+            async for raw in stream:
                 kind, payload = _normalize_stream_message(symbol, raw)
                 if kind is not None and payload is not None:
                     hub.store(kind, payload)

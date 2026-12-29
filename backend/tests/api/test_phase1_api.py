@@ -152,3 +152,11 @@ def test_cancel_pending_order(client):
         c = cli.post(f"/api/orders/{order_id}/cancel", json={"confirmation": "CANCEL ORDER", "reason": "user_cancel"})
         assert c.json()["success"] is True
         assert c.json()["data"]["status"] == "cancelled"
+
+
+def test_cancel_missing_order_returns_600018(client):
+    cli, _, _ = client
+    r = cli.post("/api/orders/999999/cancel", json={"confirmation": "CANCEL ORDER", "reason": "missing"})
+    assert r.status_code == 200
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "600018"

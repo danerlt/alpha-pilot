@@ -96,6 +96,34 @@ def test_kill_switch_default_state(client):
     assert r.json()["data"] == {"state": "active"}
 
 
+def test_trader_can_read_kill_switch(client):
+    _, engine = client
+    from types import SimpleNamespace
+
+    from src.controllers.dependencies import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=2, username="trader", role="trader", status="active",
+    )
+    r = TestClient(app).get("/api/commands/kill-switch")
+    assert r.status_code == 200
+    assert r.json()["success"] is True
+    assert r.json()["data"]["state"] in {"active", "paused"}
+
+
+def test_viewer_cannot_read_kill_switch(client):
+    from types import SimpleNamespace
+
+    from src.controllers.dependencies import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=3, username="viewer", role="viewer", status="active",
+    )
+    r = TestClient(app).get("/api/commands/kill-switch")
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "400004"
+
+
 def test_pause_then_resume(client):
     cli, _ = client
     r = cli.post("/api/commands/pause", json={"reason": "test"})

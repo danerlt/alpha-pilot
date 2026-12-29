@@ -77,7 +77,7 @@ def _pipeline_key(symbol: str, market_type: str, timeframe: str) -> str:
     return f"{symbol}:{timeframe}"
 
 
-def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, limit=210) -> pd.DataFrame:
+def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, limit=210, market_type="SPOT") -> pd.DataFrame:
     """从 DB 拉最近 limit 根 K 线 → time-forward DataFrame。"""
     rows = session.execute(
         select(Candle).where(
@@ -85,6 +85,7 @@ def _candles_df_for(session, *, account_id, trading_mode, symbol, timeframe, lim
             Candle.trading_mode == trading_mode,
             Candle.symbol == symbol,
             Candle.timeframe == timeframe,
+            Candle.market_type == market_type,
         ).order_by(Candle.open_time.desc()).limit(limit)
     ).scalars().all()
     rows = list(reversed(rows))
@@ -166,7 +167,7 @@ def _run_one_symbol_tf(
     # 2. 算指标
     values, snap_id = deps.indicator.compute(
         account_id=account_id, trading_mode=trading_mode,
-        symbol=symbol, timeframe=tf, limit=210,
+        symbol=symbol, timeframe=tf, limit=210, market_type=market_type,
     )
     if not values.is_valid_for_trading():
         _progress("snapshot", "fail", detail={"reason": "insufficient_indicators"})
@@ -175,7 +176,7 @@ def _run_one_symbol_tf(
     # 3. 算因子
     df = _candles_df_for(
         db, account_id=account_id, trading_mode=trading_mode,
-        symbol=symbol, timeframe=tf, limit=210,
+        symbol=symbol, timeframe=tf, limit=210, market_type=market_type,
     )
     latest_open_time = (
         df.index[-1].to_pydatetime() if not df.empty else datetime.now(timezone.utc)

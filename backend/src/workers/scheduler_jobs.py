@@ -101,6 +101,8 @@ def new_strategy_pipeline_job() -> None:
     try:
         if KillSwitchService(db).is_paused():
             logger.info("kill_switch=paused; new strategy pipeline skipped")
+            from src.services.system.engine_heartbeat import persist_job_heartbeat
+            persist_job_heartbeat(loop="strategy_loop", trading_mode=get_settings().TRADING_MODE.value, last_result="skipped_paused")
             return
         # 每轮先拉 DB runtime 配置 (前端改的 Key/风控参数最迟一个周期内生效)
         from src.services.system.runtime_config import refresh_runtime_settings_safe
@@ -110,6 +112,8 @@ def new_strategy_pipeline_job() -> None:
         profile = _load_active_risk_profile(db, account_id=1)
         if profile is None:
             logger.warning("no active risk_profile for account_id=1; pipeline skipped")
+            from src.services.system.engine_heartbeat import persist_job_heartbeat
+            persist_job_heartbeat(loop="strategy_loop", trading_mode=settings.TRADING_MODE.value, last_result="skipped_no_profile")
             return
         adapter = _build_adapter(settings)
         llm = _build_llm(settings)
@@ -130,6 +134,8 @@ def new_strategy_pipeline_job() -> None:
             progress_emitter=progress_emitter,
         )
         logger.info("strategy_pipeline summary: %s", summary)
+        from src.services.system.engine_heartbeat import persist_job_heartbeat
+        persist_job_heartbeat(loop="strategy_loop", trading_mode=settings.TRADING_MODE.value, last_result="ran")
     except Exception:
         logger.exception("new_strategy_pipeline_job error")
     finally:
@@ -162,6 +168,8 @@ def new_position_monitor_job() -> None:
                 result.stop_loss_closed, result.take_profit_closed,
                 result.circuit_breaker_triggered,
             )
+        from src.services.system.engine_heartbeat import persist_job_heartbeat
+        persist_job_heartbeat(loop="position_monitor", trading_mode=settings.TRADING_MODE.value)
     except Exception:
         logger.exception("new_position_monitor_job error")
     finally:

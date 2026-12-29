@@ -9,6 +9,7 @@ from src.models.base import Base, TradingModeMixin
 from src.models.candle import Candle
 from src.models.decision import AIDecision
 from src.models.decision_review import DecisionReview
+from src.models.engine_heartbeat import EngineHeartbeat
 from src.models.event_store import EventInbox, EventOutbox
 from src.models.experience import ExperienceRecord
 from src.models.experience_v2 import ExperienceSummary, ExperienceV2
@@ -44,6 +45,7 @@ __all__ = [
     "AuditLog",
     "Candle",
     "DailyReport",
+    "EngineHeartbeat",
     "DecisionReview",
     "EventInbox",
     "EventOutbox",
