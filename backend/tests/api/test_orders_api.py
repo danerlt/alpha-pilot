@@ -67,6 +67,7 @@ def admin_client(engine):
 _BUY = {
     "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET",
     "qty": 0.02, "sl": 49_900.0, "tp": 50_500.0, "reduce_only": False,
+    "market_type": "SPOT",
 }
 
 
@@ -80,7 +81,7 @@ def test_precheck_returns_itemized_checks(admin_client):
     assert data["verdict"] == "PASS"
     assert data["halted"] is False
     assert data["checks"][0]["check"] == "kill_switch"
-    assert all(set(c) == {"check", "pass", "note"} for c in data["checks"])
+    assert all({"check", "pass", "note"} <= set(c) for c in data["checks"])
 
 
 def test_precheck_requires_trade_permission(engine):

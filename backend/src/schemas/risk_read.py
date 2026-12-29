@@ -33,3 +33,17 @@ class RiskLimitsOut(BaseModel):
     min_rr_ratio: float | None = None
     sl_atr_min_mult: float | None = None
     sl_atr_max_mult: float | None = None
+    max_leverage_crypto: float | None = None
+    max_leverage_stock_token: float | None = None
+    default_leverage_crypto: float | None = None
+    default_leverage_stock_token: float | None = None
+    margin_mode_default: str | None = None
+    max_futures_margin_pct: float | None = None
+    max_futures_gross_exposure_pct: float | None = None
+    funding_rate_open_block: float | None = None
+
+
+class RiskLimitsUpdate(BaseModel):
+    confirmation: str | None = None
+    changes: dict
+    reason: str | None = None

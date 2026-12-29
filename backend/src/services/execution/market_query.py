@@ -92,10 +92,14 @@ class MarketQueryService:
             "close": float(c.close), "volume": float(c.volume),
         }
 
-    def get_ticker(self, *, symbol: str) -> dict:
-        """24h 统计 + USDT-M 公共指标; 24h 不可用时以现价兜底, 其余字段 None。"""
-        t24 = self._adapter.get_ticker_24h(symbol)
-        fm = self._adapter.get_futures_metrics(symbol)
+    def get_ticker(self, *, symbol: str, market_type: str | None = None) -> dict:
+        """24h 统计 + USDT-M 公共指标; 显式 SPOT 时不返回合约字段。"""
+        mt = market_type or "SPOT"
+        try:
+            t24 = self._adapter.get_ticker_24h(symbol, market_type=mt)
+        except TypeError:
+            t24 = self._adapter.get_ticker_24h(symbol)
+        fm = None if market_type == "SPOT" else self._adapter.get_futures_metrics(symbol)
         if t24 is not None:
             base = {
                 "symbol": t24.symbol,
@@ -107,7 +111,10 @@ class MarketQueryService:
                 "quote_volume_24h": t24.quote_volume_24h,
             }
         else:
-            ticker = self._adapter.get_ticker(symbol)
+            try:
+                ticker = self._adapter.get_ticker(symbol, market_type=mt)
+            except TypeError:
+                ticker = self._adapter.get_ticker(symbol)
             base = {
                 "symbol": symbol,
                 "last_price": ticker.price,
@@ -151,5 +158,8 @@ class MarketQueryService:
                 "quote_volume_24h": t24.quote_volume_24h if t24 else None,
                 "has_position": cfg.symbol in open_symbols,
                 "regime": regime_row.regime if regime_row else None,
+                "asset_class": cfg.asset_class,
+                "market_type": cfg.market_type or "SPOT",
+                "status": cfg.status,
             })
         return out

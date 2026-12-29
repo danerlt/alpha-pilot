@@ -39,13 +39,14 @@ def test_confidence_out_of_range_rejected():
 
 
 def test_action_open_short_rejected():
-    with pytest.raises(ValidationError):
-        DecisionProposal(
-            account_id=1, symbol="X", timeframe="1h",
-            action="OPEN_SHORT",  # not in V0.1 Literal
-            confidence=0.5,
-            strategy_mode="ai_trend", source="ai_trader",
-        )
+    proposal = DecisionProposal(
+        account_id=1, symbol="X", timeframe="1h",
+        action="OPEN_SHORT",
+        confidence=0.5,
+        strategy_mode="ai_trend", source="ai_trader",
+        market_type="USDM_PERP",
+    )
+    assert proposal.action == "OPEN_SHORT"
 
 
 def test_strategy_mode_restricted_to_whitelist():

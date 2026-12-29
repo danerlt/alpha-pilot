@@ -19,6 +19,7 @@ from tests.unit.execution.test_manual_trade import _StubAdapter
 _BUY = {
     "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET",
     "qty": 0.02, "sl": 49_900.0, "tp": 50_500.0, "reduce_only": False,
+    "market_type": "SPOT",
 }
 
 # (method, path, body, 权限键) — 端点守卫应与矩阵一致

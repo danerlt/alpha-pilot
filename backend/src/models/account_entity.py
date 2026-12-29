@@ -48,6 +48,14 @@ class RiskProfile(Base):
     regime_thresholds_json: Mapped[dict | None] = mapped_column(JSON)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    max_leverage_crypto: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False, default=5, server_default="5")
+    max_leverage_stock_token: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False, default=3, server_default="3")
+    default_leverage_crypto: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False, default=3, server_default="3")
+    default_leverage_stock_token: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False, default=2, server_default="2")
+    margin_mode_default: Mapped[str] = mapped_column(String(16), nullable=False, default="ISOLATED", server_default="ISOLATED")
+    max_futures_margin_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.15, server_default="0.15")
+    max_futures_gross_exposure_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.50, server_default="0.50")
+    funding_rate_open_block: Mapped[float] = mapped_column(Numeric(10, 6), nullable=False, default=0.001, server_default="0.001")
 
 
 class ParameterVersion(Base):

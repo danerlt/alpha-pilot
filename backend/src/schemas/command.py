@@ -18,6 +18,20 @@ class CloseAllCreate(BaseModel):
 class ClosePositionCreate(BaseModel):
     """POST /api/commands/close-position/{id} 入参."""
     reason: str
+    quantity: float | None = None
+
+
+class EmergencyStopCreate(BaseModel):
+    """POST /api/commands/emergency-stop 入参。cancel_open_orders 必填布尔。"""
+    confirmation: str
+    reason: str
+    cancel_open_orders: bool
+
+
+class ResumeCreate(BaseModel):
+    """POST /api/commands/resume 入参; 急停后只允许人工恢复, 需二次确认。"""
+    reason: str
+    confirmation: str
 
 
 class ResolveBreakerCreate(BaseModel):

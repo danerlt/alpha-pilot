@@ -99,25 +99,22 @@ def test_tool_call_then_final(session):
 
 
 def test_propose_config_change_creates_pending_action(session):
-    svc, _ = _svc(session, [
+    svc, llm = _svc(session, [
         json.dumps({"tool": "propose_config_change", "args": {
             "key": "risk.max_daily_loss_pct", "value": 0.02, "reason": "收紧风控",
         }}),
-        json.dumps({"final": "已生成待确认动作, 需管理员确认。"}),
+        json.dumps({"final": "硬风控不能由 AI 修改。"}),
     ])
     events = _run(svc, message="帮我把日亏熔断收紧到 2%")
     done = events[-1]
     assert done["event"] == "done"
-    action_id = done["data"]["pending_action_id"]
-    row = session.get(AgentPendingAction, action_id)
-    assert row.status == "PENDING"
-    assert row.payload_json["key"] == "risk.max_daily_loss_pct"
-    # 配置未被直接修改 (system_settings 无该行)
+    assert session.execute(select(AgentPendingAction)).scalars().all() == []
     from src.models.system_setting import SystemSetting
 
     assert session.execute(
         select(SystemSetting).where(SystemSetting.key == "risk.max_daily_loss_pct")
     ).scalars().first() is None
+    assert "白名单" in llm.calls[1] or "硬风控" in llm.calls[1]
 
 
 def test_propose_non_whitelisted_key_refused(session):
@@ -173,23 +170,18 @@ def test_confirm_applies_config_and_audits(session, monkeypatch):
     )
     action_id = _pending(session)
     svc, _ = _svc(session, [])
-    out = svc.confirm_action(action_id=action_id, admin_user_id=9)
-    assert out["status"] == "CONFIRMED"
+    from src.common.exception.errors import ServiceException
+    with pytest.raises(ServiceException):
+        svc.confirm_action(action_id=action_id, admin_user_id=9)
     session.expire_all()
     row = session.get(AgentPendingAction, action_id)
-    assert row.status == "CONFIRMED" and row.confirmed_by == 9
+    assert row.status == "PENDING"
     from src.models.system_setting import SystemSetting
 
     setting = session.execute(
         select(SystemSetting).where(SystemSetting.key == "risk.max_daily_loss_pct")
-    ).scalars().one()
-    assert setting.value_json == 0.02
-    from src.models.audit_log import AuditLog
-
-    assert any(
-        log.action == "agent_action_confirm"
-        for log in session.execute(select(AuditLog)).scalars().all()
-    )
+    ).scalars().first()
+    assert setting is None
 
 
 def test_confirm_twice_rejected(session, monkeypatch):
@@ -199,7 +191,8 @@ def test_confirm_twice_rejected(session, monkeypatch):
     )
     action_id = _pending(session)
     svc, _ = _svc(session, [])
-    svc.confirm_action(action_id=action_id, admin_user_id=9)
+    with pytest.raises(ServiceException):
+        svc.confirm_action(action_id=action_id, admin_user_id=9)
     with pytest.raises(ServiceException):
         svc.confirm_action(action_id=action_id, admin_user_id=9)
 

@@ -22,6 +22,10 @@ class ManualOrderCreate(BaseModel):
         default_factory=list,
         description="人工覆盖的守卫失败项 key 列表 (服务端按 allowlist 交集裁决, 物理项与缺 SL 铁律不可覆盖)",
     )
+    market_type: str | None = None
+    intent: Literal["OPEN_LONG", "CLOSE_LONG", "OPEN_SHORT", "CLOSE_SHORT", "REDUCE"] | None = None
+    leverage: float | None = Field(default=None, gt=0)
+    margin_mode: Literal["ISOLATED", "CROSS"] | None = None
 
 
 class SltpUpdate(BaseModel):

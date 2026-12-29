@@ -24,7 +24,7 @@ class DecisionProposal(BaseModel):
     account_id: int
     symbol: str
     timeframe: str
-    action: Literal["OPEN_LONG", "CLOSE_LONG", "HOLD"]
+    action: Literal["OPEN_LONG", "CLOSE_LONG", "OPEN_SHORT", "CLOSE_SHORT", "HOLD"]
     confidence: float = Field(ge=0.0, le=1.0)
     entry_type: Literal["MARKET", "LIMIT"] | None = None
     # 价格 / SL / TP 必须 > 0 (post-Plan5 安全审计 C6: 防 NaN/Inf/<=0 绕过 Guard)
@@ -32,6 +32,10 @@ class DecisionProposal(BaseModel):
     stop_loss: float | None = Field(default=None, gt=0.0)
     take_profit: float | None = Field(default=None, gt=0.0)
     position_size_pct: float | None = Field(default=None, ge=0.0, le=1.0)
+    market_type: Literal["SPOT", "USDM_PERP", "USDM_DELIVERY"] | None = "SPOT"
+    asset_class: Literal["CRYPTO", "US_STOCK_TOKEN", "HK_STOCK_TOKEN"] | None = None
+    leverage: float | None = Field(default=None, gt=0.0)
+    margin_mode: Literal["ISOLATED", "CROSS"] | None = None
 
     @field_validator("entry_price", "stop_loss", "take_profit", "position_size_pct", "confidence")
     @classmethod

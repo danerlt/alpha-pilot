@@ -1,9 +1,9 @@
 ﻿from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Numeric, String
+from sqlalchemy import BigInteger, Boolean, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.common.enums import OrderStatus, TradingMode
+from src.common.enums import MarketType, OrderStatus, TradingMode
 from src.models.base import Base
 
 
@@ -28,3 +28,9 @@ class Order(Base):
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(String(500))
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default=MarketType.SPOT.value, server_default="SPOT")
+    asset_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    position_side: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    reduce_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    intent: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)

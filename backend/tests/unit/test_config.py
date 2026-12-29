@@ -45,8 +45,8 @@ def test_action_enum():
     assert Action.OPEN_LONG.value == "OPEN_LONG"
     assert Action.CLOSE_LONG.value == "CLOSE_LONG"
     assert Action.HOLD.value == "HOLD"
-    # V0.1 仅做多，不应有 OPEN_SHORT
-    assert not hasattr(Action, "OPEN_SHORT")
+    assert Action.OPEN_SHORT.value == "OPEN_SHORT"
+    assert Action.CLOSE_SHORT.value == "CLOSE_SHORT"
 
 
 def test_guard_result_enum():

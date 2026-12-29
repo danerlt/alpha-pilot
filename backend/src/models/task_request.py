@@ -27,3 +27,4 @@ class TaskRequest(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, comment="完成时间")
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="失败原因")
     trading_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="testnet", index=True, comment="testnet|mainnet")
+    result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True, comment="任务执行结果 JSON")

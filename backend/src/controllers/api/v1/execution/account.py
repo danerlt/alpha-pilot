@@ -38,6 +38,12 @@ def get_account(
         "daily_pnl": float(snap.daily_pnl),
         "daily_pnl_pct": float(snap.daily_pnl_pct),
         "snapshot_at": snap.snapshot_at.isoformat(),
+        "spot_balance_usdt": float(snap.spot_balance_usdt) if snap.spot_balance_usdt is not None else None,
+        "futures_wallet_usdt": float(snap.futures_wallet_usdt) if snap.futures_wallet_usdt is not None else None,
+        "futures_margin_used": float(snap.futures_margin_used) if snap.futures_margin_used is not None else None,
+        "futures_unrealized_pnl": float(snap.futures_unrealized_pnl) if snap.futures_unrealized_pnl is not None else None,
+        "total_equity_usdt": float(snap.total_equity_usdt) if snap.total_equity_usdt is not None else float(snap.total_balance_usdt),
+        "funding_pnl_today": float(snap.funding_pnl_today) if snap.funding_pnl_today is not None else None,
     }
 
 

@@ -336,8 +336,8 @@ def _run_one_symbol_tf(
     will_execute = (
         guard_dec.result == "PASS"
         and (
-            proposal.action == "OPEN_LONG"
-            or (proposal.action == "CLOSE_LONG" and open_pos is not None)
+            proposal.action in {"OPEN_LONG", "OPEN_SHORT"}
+            or (proposal.action in {"CLOSE_LONG", "CLOSE_SHORT"} and open_pos is not None)
         )
     )
     _progress("verdict", "done", decision_id=decision_id, detail={
@@ -347,7 +347,6 @@ def _run_one_symbol_tf(
     if will_execute:
         _progress("execute", "start", decision_id=decision_id)
         if proposal.action == "OPEN_LONG":
-            # OPEN_LONG 由 LLM 主动产出, 必然走过 Solver, decision_id 必非 None
             deps.executor.open_long(
                 proposal=proposal, decision_id=decision_id or 0,
                 account_id=account_id, trading_mode=trading_mode,
@@ -355,13 +354,21 @@ def _run_one_symbol_tf(
                 current_price=current_price,
             )
             action_taken = "OPEN_LONG"
+        elif proposal.action == "OPEN_SHORT":
+            deps.executor.open_short(
+                proposal=proposal, decision_id=decision_id or 0,
+                account_id=account_id, trading_mode=trading_mode,
+                available_usdt=available_usdt,
+                current_price=current_price,
+            )
+            action_taken = "OPEN_SHORT"
         else:
-            deps.executor.close_long(
+            deps.executor.close_position(
                 position=open_pos, reason="ai_close",
                 decision_id=decision_id,
                 account_id=account_id, trading_mode=trading_mode,
             )
-            action_taken = "CLOSE_LONG"
+            action_taken = proposal.action
         _progress("execute", "done", decision_id=decision_id, detail={"action": action_taken})
 
     # decision.complete — 与业务写同事务走 outbox, caller commit 后随 shuttle 推 WS

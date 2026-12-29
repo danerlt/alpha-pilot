@@ -323,8 +323,10 @@ def test_evaluate_returns_all_checks_for_open_long(session, profile):
     results = _evaluate(session, profile, _open_long())
     names = [r.check for r in results]
     assert names == [
+        "asset_scope", "symbol_status", "spot_short",
         "daily_loss", "consecutive_losses", "balance", "duplicate_position",
         "position_size", "single_risk", "sl_distance", "rr_ratio",
+        "leverage_cap", "margin_mode", "liq_vs_sl", "funding_rate",
         "chaotic_regime", "review", "strategy_enabled",
     ]
     assert all(r.passed for r in results)
@@ -342,10 +344,10 @@ def test_evaluate_hold_returns_empty(session, profile):
 def test_evaluate_does_not_short_circuit(session, profile):
     """日亏触发时其余规则仍有逐项结果 (预检 UI 逐项显示)。"""
     results = _evaluate(session, profile, _open_long(), daily_pnl_pct=-0.04)
-    assert results[0].check == "daily_loss"
-    assert results[0].passed is False
-    assert results[0].severity == "REJECT"
-    assert len(results) == 11
+    daily = next(r for r in results if r.check == "daily_loss")
+    assert daily.passed is False
+    assert daily.severity == "REJECT"
+    assert len(results) == 18
 
 
 def test_evaluate_chaotic_is_degrade_severity(session, profile):

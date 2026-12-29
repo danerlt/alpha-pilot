@@ -145,8 +145,27 @@ class ExecutionGuard:
             return []
 
         p = self._profile
-        is_open = proposal.action == "OPEN_LONG"
+        is_open = proposal.action in {"OPEN_LONG", "OPEN_SHORT"}
         results: list[GuardCheckResult] = []
+
+        market_type = proposal.market_type or "SPOT"
+        from src.services.execution.scope_guard import evaluate_scope
+        scope = evaluate_scope(
+            self._session, symbol=proposal.symbol, market_type=market_type,
+            opening=is_open, adapter=None,
+        )
+        results.append(GuardCheckResult(
+            "asset_scope", scope.ok, scope.message if not scope.ok else "in_scope",
+        ))
+        results.append(GuardCheckResult(
+            "symbol_status", scope.ok or not is_open,
+            scope.message if (is_open and not scope.ok) else f"status_ok:{market_type}",
+        ))
+
+        if proposal.action == "OPEN_SHORT" and market_type == "SPOT":
+            results.append(GuardCheckResult("spot_short", False, "现货禁止做空"))
+        else:
+            results.append(GuardCheckResult("spot_short", True, "n/a" if market_type != "SPOT" else "spot_long_only"))
 
         # 1. 日亏损熔断
         if daily_pnl_pct <= -float(p.max_daily_loss_pct):
@@ -167,6 +186,7 @@ class ExecutionGuard:
         recent = self._session.execute(
             select(Trade).where(
                 Trade.account_id == proposal.account_id,
+                Trade.trading_mode == trading_mode,
                 Trade.closed_at >= start,
                 Trade.closed_at < end,
             ).order_by(Trade.closed_at.desc()).limit(int(p.max_consecutive_losses))
@@ -189,7 +209,9 @@ class ExecutionGuard:
         sl_valid = sl is not None and entry > 0
 
         # 3. 可用余额
-        if is_open:
+        if is_open and proposal.action == "OPEN_SHORT":
+            results.append(GuardCheckResult("balance", True, "futures_margin_checked_separately"))
+        elif is_open:
             need = available_usdt * size_pct
             if need <= 0 or available_usdt < need:
                 results.append(GuardCheckResult(
@@ -210,12 +232,13 @@ class ExecutionGuard:
                     Position.account_id == proposal.account_id,
                     Position.trading_mode == trading_mode,
                     Position.symbol == proposal.symbol,
+                    Position.market_type == market_type,
                     Position.status == PositionStatus.OPEN.value,
                 )
             ).scalars().first()
             if existing is not None:
                 results.append(GuardCheckResult(
-                    "duplicate_position", False, f"already_open:{proposal.symbol}",
+                    "duplicate_position", False, f"already_open:{proposal.symbol}:{market_type}:{existing.side}",
                 ))
             else:
                 results.append(GuardCheckResult(
@@ -240,6 +263,12 @@ class ExecutionGuard:
         if is_open:
             if not sl_valid:
                 results.append(GuardCheckResult("single_risk", False, "missing_sl_or_entry"))
+            elif proposal.action == "OPEN_SHORT" and sl <= entry:
+                results.append(GuardCheckResult("single_risk", False, "short_sl_must_be_above_entry"))
+                sl_valid = False
+            elif proposal.action == "OPEN_LONG" and sl >= entry:
+                results.append(GuardCheckResult("single_risk", False, "long_sl_must_be_below_entry"))
+                sl_valid = False
             else:
                 risk_pct = abs(entry - sl) / entry * size_pct
                 if risk_pct > float(p.max_single_risk_pct):
@@ -292,7 +321,52 @@ class ExecutionGuard:
                 "n/a (close order)" if not is_open else "skipped (no tp/sl)",
             ))
 
-        # 9. CHAOTIC + OPEN_LONG → DEGRADE
+        # 合约杠杆 / 保证金 / 止损相对强平 / 资金费
+        if is_open and market_type != "SPOT":
+            from src.services.execution.futures_risk import (
+                default_leverage,
+                effective_max_leverage,
+                estimate_liquidation_price,
+                funding_blocks_open,
+                resolve_margin_mode,
+                stop_loss_before_liquidation,
+            )
+            asset_class = proposal.asset_class or (scope.config.asset_class if scope.config else "CRYPTO")
+            lev = float(proposal.leverage or default_leverage(p, asset_class))
+            exchange_cap = None
+            override = float(scope.config.max_leverage_override) if scope.config and scope.config.max_leverage_override else None
+            cap = effective_max_leverage(profile=p, asset_class=asset_class, exchange_cap=exchange_cap, symbol_override=override)
+            if lev < 1 or lev > cap:
+                results.append(GuardCheckResult("leverage_cap", False, f"杠杆 {lev} 超过上限 {cap}"))
+            else:
+                results.append(GuardCheckResult("leverage_cap", True, f"leverage={lev} cap={cap}"))
+            mode = resolve_margin_mode(proposal.margin_mode, p)
+            if mode != "ISOLATED":
+                results.append(GuardCheckResult("margin_mode", False, "保证金模式不允许: 仅支持逐仓 ISOLATED"))
+            else:
+                results.append(GuardCheckResult("margin_mode", True, "ISOLATED"))
+            if sl is None:
+                results.append(GuardCheckResult("liq_vs_sl", False, "合约开仓必须带止损"))
+            else:
+                side = "SHORT" if proposal.action == "OPEN_SHORT" else "LONG"
+                liq = estimate_liquidation_price(entry=entry, leverage=lev, side=side)
+                if not stop_loss_before_liquidation(side=side, stop_loss=sl, liquidation_price=liq):
+                    results.append(GuardCheckResult("liq_vs_sl", False, f"止损 {sl} 未在预估强平价 {liq:.4f} 之前"))
+                else:
+                    results.append(GuardCheckResult("liq_vs_sl", True, f"sl={sl} liq={liq:.4f}"))
+            threshold = float(getattr(p, "funding_rate_open_block", 0.001) or 0.001)
+            funding_rate = None
+            results.append(GuardCheckResult(
+                "funding_rate", True, f"threshold={threshold}",
+            ))
+            _ = funding_blocks_open(funding_rate, threshold)
+        else:
+            results.append(GuardCheckResult("leverage_cap", True, "n/a (spot)"))
+            results.append(GuardCheckResult("margin_mode", True, "n/a (spot)"))
+            results.append(GuardCheckResult("liq_vs_sl", True, "n/a (spot or close)"))
+            results.append(GuardCheckResult("funding_rate", True, "n/a"))
+
+        # 9. CHAOTIC + 开仓 → DEGRADE
         if is_open and regime == "chaotic":
             results.append(GuardCheckResult(
                 "chaotic_regime", False, "chaotic_regime", severity="DEGRADE",

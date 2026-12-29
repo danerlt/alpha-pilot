@@ -72,6 +72,16 @@ def list_positions(
                 float(p.quantity) * float(p.current_price or p.entry_price) / total
                 if total > 0 else None
             ),
+            "market_type": p.market_type or "SPOT",
+            "asset_class": p.asset_class,
+            "side": p.position_side or p.side or "LONG",
+            "mark_price": float(p.mark_price) if p.mark_price is not None else None,
+            "leverage": float(p.leverage) if p.leverage is not None else None,
+            "margin_mode": p.margin_mode,
+            "margin_usdt": float(p.margin_usdt) if p.margin_usdt is not None else None,
+            "liquidation_price": float(p.liquidation_price) if p.liquidation_price is not None else None,
+            "close_state": p.close_state,
+            "close_reason": p.close_reason,
         }
         for p in rows
     ]

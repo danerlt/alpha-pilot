@@ -20,6 +20,16 @@ class PositionRead(BaseModel):
     opened_at: str
     strategy_mode: str | None = None  # 联调缺口#4: 决策反查
     position_pct: float | None = None  # 联调缺口#4: 仓位市值/总权益
+    market_type: str = "SPOT"
+    asset_class: str | None = None
+    side: str = "LONG"
+    mark_price: float | None = None
+    leverage: float | None = None
+    margin_mode: str | None = None
+    margin_usdt: float | None = None
+    liquidation_price: float | None = None
+    close_state: str | None = None
+    close_reason: str | None = None
 
 
 class TradeRead(BaseModel):
@@ -36,6 +46,11 @@ class TradeRead(BaseModel):
     opened_at: str
     closed_at: str
     holding_seconds: int | None = None
+    market_type: str = "SPOT"
+    asset_class: str | None = None
+    position_side: str = "LONG"
+    leverage: float | None = None
+    funding_pnl: float | None = None
 
 
 class AccountSnapshotRead(BaseModel):
@@ -48,6 +63,12 @@ class AccountSnapshotRead(BaseModel):
     daily_pnl_pct: float | None = None
     snapshot_at: str | None = None
     message: str | None = None
+    spot_balance_usdt: float | None = None
+    futures_wallet_usdt: float | None = None
+    futures_margin_used: float | None = None
+    futures_unrealized_pnl: float | None = None
+    total_equity_usdt: float | None = None
+    funding_pnl_today: float | None = None
 
 
 class SltpOut(BaseModel):
@@ -78,6 +99,7 @@ class OrderPlacedOut(BaseModel):
     status: str | None = None
     position_id: int | None = None
     trade_id: int | None = None
+    market_type: str | None = None
 
 
 class EquityPointRead(BaseModel):
@@ -103,3 +125,22 @@ class OrderListItemRead(BaseModel):
     ai_decision_id: int | None = None
     submitted_at: str
     filled_at: str | None = None
+    market_type: str = "SPOT"
+    asset_class: str | None = None
+    position_side: str | None = None
+    reduce_only: bool = False
+    intent: str | None = None
+    leverage: float | None = None
+    filled_quantity: float = 0
+
+
+class OrderCancelCreate(BaseModel):
+    confirmation: str
+    reason: str = "user_cancel"
+
+
+class OrderCancelOut(BaseModel):
+    order_id: int
+    status: str
+    filled_quantity: float
+    message: str | None = None

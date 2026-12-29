@@ -40,7 +40,7 @@ async def test_admin_can_create_and_list_symbols(admin_db):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             create_resp = await client.post(
                 "/api/admin/symbols",
-                json={"symbol": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT", "timeframe": "15m"},
+                json={"symbol": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT", "timeframe": "15m", "asset_class": "CRYPTO", "market_type": "SPOT"},
             )
             assert create_resp.status_code == 200
 

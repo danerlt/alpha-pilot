@@ -52,6 +52,10 @@ def _setup_scheduler() -> BackgroundScheduler:
     from src.schedulers.position_monitor_scanner import position_monitor_job
     from src.schedulers.strategy_pipeline_scanner import strategy_pipeline_job
     from src.schedulers.strategy_scoring_scanner import strategy_scoring_job
+    from src.schedulers.order_reconcile_scanner import order_reconcile_job
+    from src.schedulers.corporate_action_scanner import corporate_action_job
+    from src.schedulers.funding_scanner import funding_job
+    from src.schedulers.filter_sync_scanner import filter_sync_job
 
     scheduler.add_job(
         strategy_pipeline_job, "interval",
@@ -84,6 +88,10 @@ def _setup_scheduler() -> BackgroundScheduler:
         seconds=cfg.CONFIG_REFRESH_INTERVAL_SECONDS,
         id="config_refresh", replace_existing=True,
     )
+    scheduler.add_job(order_reconcile_job, "interval", seconds=15, id="order_reconcile", replace_existing=True)
+    scheduler.add_job(corporate_action_job, "interval", seconds=30, id="corporate_action", replace_existing=True)
+    scheduler.add_job(funding_job, "interval", minutes=15, id="funding_sync", replace_existing=True)
+    scheduler.add_job(filter_sync_job, "interval", minutes=30, id="filter_sync", replace_existing=True)
     scheduler.start()
     logger.info(
         "APScheduler started: strategy_loop=%dm position_monitor=%ds scoring/attribution=%dh (PG JobStore: %s)",

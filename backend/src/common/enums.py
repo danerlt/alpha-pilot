@@ -23,8 +23,58 @@ class UserStatus(str, Enum):
 class Action(str, Enum):
     OPEN_LONG = "OPEN_LONG"
     CLOSE_LONG = "CLOSE_LONG"
+    OPEN_SHORT = "OPEN_SHORT"
+    CLOSE_SHORT = "CLOSE_SHORT"
     HOLD = "HOLD"
-    # V0.1 不支持做空（OPEN_SHORT / CLOSE_SHORT 在 V0.3+ 支持）
+
+
+class AssetClass(str, Enum):
+    CRYPTO = "CRYPTO"
+    US_STOCK_TOKEN = "US_STOCK_TOKEN"
+    HK_STOCK_TOKEN = "HK_STOCK_TOKEN"
+
+
+class MarketType(str, Enum):
+    SPOT = "SPOT"
+    USDM_PERP = "USDM_PERP"
+    USDM_DELIVERY = "USDM_DELIVERY"
+
+
+class PositionSide(str, Enum):
+    LONG = "LONG"
+    SHORT = "SHORT"
+
+
+class OrderIntent(str, Enum):
+    OPEN_LONG = "OPEN_LONG"
+    CLOSE_LONG = "CLOSE_LONG"
+    OPEN_SHORT = "OPEN_SHORT"
+    CLOSE_SHORT = "CLOSE_SHORT"
+    REDUCE = "REDUCE"
+
+
+class MarginMode(str, Enum):
+    ISOLATED = "ISOLATED"
+    CROSS = "CROSS"
+
+
+class SymbolStatus(str, Enum):
+    TRADING = "TRADING"
+    HALT = "HALT"
+    DELISTING = "DELISTING"
+    CORPORATE_ACTION = "CORPORATE_ACTION"
+    UNKNOWN = "UNKNOWN"
+
+
+class CorporateAction(str, Enum):
+    NONE = "NONE"
+    SUSPENSION = "SUSPENSION"
+    SPLIT = "SPLIT"
+    DELIST = "DELIST"
+
+
+class CloseState(str, Enum):
+    PENDING_CLOSE = "pending_close"
 
 
 class EntryType(str, Enum):

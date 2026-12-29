@@ -41,12 +41,13 @@ def get_klines(
 @api_response()
 def get_ticker(
     symbol: str = Query(min_length=1, max_length=20),
+    market_type: str | None = Query(default=None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
     adapter=Depends(get_adapter),
 ):
     """24h 行情统计 + 标记价/资金费率/OI (要求登录; 合约指标不可用时为 null)。"""
-    return MarketQueryService(db, adapter).get_ticker(symbol=symbol)
+    return MarketQueryService(db, adapter).get_ticker(symbol=symbol, market_type=market_type)
 
 
 @router.get("/symbols", response_model=Response[list[MarketSymbolRead]])

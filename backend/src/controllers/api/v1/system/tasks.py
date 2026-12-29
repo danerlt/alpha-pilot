@@ -39,4 +39,5 @@ def get_task(
         "finished_at": task.finished_at.isoformat() if task.finished_at else None,
         "error_message": task.error_message,
         "trading_mode": task.trading_mode,
+        "result": task.result_json,
     }

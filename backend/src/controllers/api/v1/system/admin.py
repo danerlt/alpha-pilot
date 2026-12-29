@@ -39,6 +39,12 @@ def list_symbol_configs(db: Session = Depends(get_db), current_admin=Depends(req
             "max_position_size_pct": item.max_position_size_pct,
             "priority": item.priority, "sort_order": item.sort_order,
             "notes": item.notes,
+            "asset_class": item.asset_class,
+            "market_type": item.market_type or "SPOT",
+            "exchange_symbol": item.exchange_symbol or item.symbol,
+            "status": item.status,
+            "corporate_action": item.corporate_action,
+            "max_leverage_override": float(item.max_leverage_override) if item.max_leverage_override is not None else None,
         }
         for item in items
     ]
@@ -52,8 +58,22 @@ def create_symbol_config(
     db: Session = Depends(get_db),
     current_admin=Depends(require_admin),
 ):
+    from src.common.enums import MarketType
+    from src.common.exception.errors import BusinessRuleException
+    from src.services.execution.scope_guard import ALLOWED_ASSET_CLASSES, ALLOWED_MARKET_TYPES
+    from src.services.execution.symbol_filter import DELIVERY_ENABLED
+
     symbol = payload.symbol.upper().strip()
-    if db.query(SymbolConfig).filter(SymbolConfig.symbol == symbol).first():
+    market_type = (payload.market_type or "SPOT").upper()
+    if market_type not in ALLOWED_MARKET_TYPES:
+        raise BusinessRuleException("不在第一阶段交易范围", ErrorCode.OUT_OF_SCOPE)
+    if market_type == MarketType.USDM_DELIVERY.value and not DELIVERY_ENABLED:
+        raise BusinessRuleException("交割能力未启用", ErrorCode.DELIVERY_NOT_ENABLED)
+    if payload.asset_class and payload.asset_class not in ALLOWED_ASSET_CLASSES:
+        raise BusinessRuleException("不在第一阶段交易范围", ErrorCode.OUT_OF_SCOPE)
+    if payload.enabled and not payload.asset_class:
+        raise BusinessRuleException("未标注类别的标的不能启用交易", ErrorCode.SYMBOL_META_MISSING)
+    if db.query(SymbolConfig).filter(SymbolConfig.symbol == symbol, SymbolConfig.market_type == market_type).first():
         raise ServiceException("Symbol already exists", error_code=ErrorCode.CONFLICT)
 
     item = SymbolConfig(
@@ -68,6 +88,10 @@ def create_symbol_config(
         notes=payload.notes,
         created_by=current_admin.id,
         updated_by=current_admin.id,
+        asset_class=payload.asset_class,
+        market_type=market_type,
+        exchange_symbol=(payload.exchange_symbol or symbol).upper(),
+        max_leverage_override=payload.max_leverage_override,
     )
     db.add(item)
     db.flush()
@@ -88,6 +112,8 @@ def create_symbol_config(
         "max_position_size_pct": item.max_position_size_pct,
         "priority": item.priority, "sort_order": item.sort_order,
         "notes": item.notes,
+        "asset_class": item.asset_class, "market_type": item.market_type,
+        "exchange_symbol": item.exchange_symbol, "status": item.status,
     }
 
 
@@ -111,10 +137,15 @@ def update_symbol_config(
     }
 
     for field in ["base_asset", "quote_asset", "enabled", "timeframe",
-                  "max_position_size_pct", "priority", "sort_order", "notes"]:
+                  "max_position_size_pct", "priority", "sort_order", "notes",
+                  "asset_class", "market_type", "exchange_symbol",
+                  "max_leverage_override", "status", "corporate_action"]:
         value = getattr(payload, field)
         if value is not None:
-            setattr(item, field, value.upper().strip() if field in {"base_asset", "quote_asset"} else value)
+            setattr(item, field, value.upper().strip() if field in {"base_asset", "quote_asset", "asset_class", "market_type", "exchange_symbol", "status", "corporate_action"} else value)
+    if item.enabled and not item.asset_class:
+        from src.common.exception.errors import BusinessRuleException
+        raise BusinessRuleException("未标注类别的标的不能启用交易", ErrorCode.SYMBOL_META_MISSING)
     item.updated_by = current_admin.id
     ip, user_agent = client_meta(request)
     db.add(AuditLog(
@@ -126,7 +157,9 @@ def update_symbol_config(
             "enabled": item.enabled, "timeframe": item.timeframe,
             "max_position_size_pct": item.max_position_size_pct,
             "priority": item.priority, "sort_order": item.sort_order,
-            "notes": item.notes,
+            "notes": item.notes, "asset_class": item.asset_class,
+            "market_type": item.market_type, "status": item.status,
+            "corporate_action": item.corporate_action,
         },
         ip=ip, user_agent=user_agent,
     ))
@@ -139,6 +172,8 @@ def update_symbol_config(
         "max_position_size_pct": item.max_position_size_pct,
         "priority": item.priority, "sort_order": item.sort_order,
         "notes": item.notes,
+        "asset_class": item.asset_class, "market_type": item.market_type,
+        "status": item.status, "corporate_action": item.corporate_action,
     }
 
 

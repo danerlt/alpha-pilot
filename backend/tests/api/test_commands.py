@@ -101,7 +101,7 @@ def test_pause_then_resume(client):
     r = cli.post("/api/commands/pause", json={"reason": "test"})
     assert r.status_code == 200
     assert r.json()["data"]["state"] == "paused"
-    r = cli.post("/api/commands/resume", json={"reason": "ok"})
+    r = cli.post("/api/commands/resume", json={"reason": "ok", "confirmation": "RESUME"})
     assert r.json()["data"]["state"] == "active"
 
 

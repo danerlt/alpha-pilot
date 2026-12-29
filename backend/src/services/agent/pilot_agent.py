@@ -42,13 +42,8 @@ logger = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 4
 _DELTA_CHUNK = 64
 
-# 可确认配置白名单 = runtime_config 四个风控键; propose 与 confirm 双重校验
-CONFIRMABLE_CONFIG_KEYS = {
-    "risk.max_position_size_pct",
-    "risk.max_daily_loss_pct",
-    "risk.max_consecutive_losses",
-    "risk.max_single_risk_pct",
-}
+# AI 不能修改硬风控阈值; 白名单清空, propose 与 confirm 双重拒绝
+CONFIRMABLE_CONFIG_KEYS: set[str] = set()
 
 _SYSTEM_PROMPT = """你是 AlphaPilot 交易系统的驾驶舱助手 Pilot AI。用中文回答。
 
@@ -63,10 +58,8 @@ _SYSTEM_PROMPT = """你是 AlphaPilot 交易系统的驾驶舱助手 Pilot AI。
 - get_decision {"decision_id": 123} — 单条决策详情摘要
 - get_market_ticker {"symbol": "BTCUSDT"} — 24h 行情
 - get_experiences {"symbol": "BTCUSDT"} — 历史交易经验
-- propose_config_change {"key": "...", "value": ..., "reason": "..."} — 提议修改风控配置。
-  仅限键: risk.max_position_size_pct / risk.max_daily_loss_pct /
-  risk.max_consecutive_losses / risk.max_single_risk_pct。
-  该工具只生成待确认动作, 管理员确认后才生效; 你没有任何直接修改配置的权限。
+- propose_config_change {"key": "...", "value": ..., "reason": "..."} — 硬风控阈值禁止由 AI 修改。
+  任何硬风控键都会被拒绝; 你没有任何直接修改配置的权限。
 
 安全规则: 不执行任何交易操作; 涉及配置修改一律走 propose_config_change 并在回答中说明"需管理员确认"。"""
 

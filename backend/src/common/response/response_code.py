@@ -36,6 +36,17 @@ class ErrorCode(Enum):
     INSUFFICIENT_BALANCE = ("600004", "账户余额不足")
     EXCHANGE_API_ERROR = ("600005", "交易所接口异常")
     LLM_RESPONSE_INVALID = ("600006", "LLM 响应格式异常")
+    OUT_OF_SCOPE = ("600010", "不在第一阶段交易范围")
+    SYMBOL_META_MISSING = ("600011", "标的类别/市场类型缺失或未启用")
+    SPOT_SHORT_FORBIDDEN = ("600012", "现货禁止做空")
+    LEVERAGE_CAP_EXCEEDED = ("600013", "杠杆超过系统或交易所上限")
+    MARGIN_MODE_FORBIDDEN = ("600014", "保证金模式不允许")
+    EXCHANGE_FILTER_FAILED = ("600015", "交易规则校验失败")
+    SYMBOL_NOT_TRADABLE = ("600016", "标的停牌/拆股/下架禁开仓")
+    STOP_LOSS_VS_LIQUIDATION = ("600017", "止损相对强平价不合法")
+    ORDER_NOT_CANCELLABLE = ("600018", "订单不可撤销")
+    HARD_LIMIT_CONFIRM_REQUIRED = ("600019", "硬风控修改缺少确认")
+    DELIVERY_NOT_ENABLED = ("600020", "交割能力未启用")
 
     @property
     def code(self) -> str:
