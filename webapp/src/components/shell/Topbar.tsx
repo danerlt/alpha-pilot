@@ -2,7 +2,8 @@ import { Bell, BrainCircuit, Search } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { formatDayLossPct } from "@/lib/limits";
 import { Dot } from "@/components/ui/atoms";
-import { useKillSwitch, useRiskLimits } from "@/api/queries";
+import { useEngineHeartbeat, useKillSwitch, useRiskLimits } from "@/api/queries";
+import { engineLivenessLabel, resolveEngineLiveness } from "@/lib/engineDisplay";
 import { useConnectionState } from "@/hooks/useConnectionState";
 import { formatLimitPct } from "@/lib/limits";
 
@@ -25,11 +26,26 @@ export function Topbar({
 }) {
   const { risk } = useApp();
   const { data: engine } = useKillSwitch();
+  const heartbeat = useEngineHeartbeat();
   const { data: limits } = useRiskLimits();
   const conn = useConnectionState();
   const cfg = RISK_CFG[risk?.state ?? "OK"];
   const paused = engine?.state === "paused";
-  const live = conn === "connected" && !paused;
+  const liveness = resolveEngineLiveness({ isError: heartbeat.isError, data: heartbeat.data });
+  const engineOk = liveness === "available";
+  const live = conn === "connected" && !paused && engineOk;
+  const statusText =
+    liveness === "unavailable" || liveness === "unknown"
+      ? engineLivenessLabel(liveness)
+      : liveness === "starting"
+        ? "启动中"
+        : conn !== "connected"
+          ? "断线"
+          : paused
+            ? "已暂停"
+            : liveness === "pending"
+              ? "读取中"
+              : "AUTO";
   return (
     <header className="box-border flex h-[60px] items-center gap-4 border-b border-line-soft bg-bg-1 px-6 py-3.5">
       <div className="min-w-0 flex-1">
@@ -87,7 +103,7 @@ export function Topbar({
         />
       </button>
 
-      {/* AUTO 真实运行/暂停；断线不再显示 LIVE */}
+      {/* 引擎存活以 /api/engine/heartbeat 为准；暂停仍由 kill-switch 单独显示 */}
       <div
         className={`flex items-center gap-2 rounded-sm border px-3 py-1.5 ${
           live ? "border-mint/25 bg-mint-soft" : "border-amber/25 bg-amber-soft"
@@ -95,7 +111,8 @@ export function Topbar({
       >
         <Dot color={live ? "var(--ap-mint)" : "var(--ap-amber)"} glow={live} />
         <span className={`font-mono text-xs font-semibold ${live ? "text-mint" : "text-amber"}`}>
-          {conn !== "connected" ? "断线" : paused ? "已暂停" : "AUTO"}
+          {statusText}
+          {paused && statusText !== "已暂停" ? " · 已暂停" : ""}
         </span>
       </div>
     </header>

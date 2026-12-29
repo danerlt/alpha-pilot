@@ -306,7 +306,8 @@ export const handlers = [
     const url = new URL(request.url);
     const symbol = url.searchParams.get("symbol") ?? "BTCUSDT";
     const limit = Number(url.searchParams.get("limit") ?? 180);
-    return ok(mock.genKlines(symbol, limit).map(wire.toWireKline));
+    const marketType = url.searchParams.get("market_type") ?? "SPOT";
+    return ok(mock.genKlines(symbol, limit, marketType).map(wire.toWireKline));
   }),
   http.get("/api/market/ticker", async ({ request }) => {
     await delay(LATENCY);
@@ -635,6 +636,33 @@ export const handlers = [
   http.get("/api/health", async () => {
     await delay(80);
     return ok({ status: "ok", trading_mode: "testnet", version: "0.1.0" });
+  }),
+  http.get("/api/engine/heartbeat", async () => {
+    await delay(80);
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    return ok({
+      trading_mode: "testnet",
+      engine_status: "available",
+      checked_at: iso(now),
+      position_monitor: {
+        last_ok_at: iso(now - 5_000),
+        interval_seconds: 10,
+        stale_after_seconds: 30,
+        age_seconds: 5,
+        stale: false,
+      },
+      strategy_loop: {
+        last_ok_at: iso(now - 600_000),
+        interval_seconds: 900,
+        stale_after_seconds: 1920,
+        age_seconds: 600,
+        stale: false,
+        last_result: engineState.state === "paused" ? "skipped_paused" : "ran",
+      },
+      unavailable_reasons: [],
+      grace_started_at: iso(now - 3_600_000),
+    });
   }),
   http.get("/api/commands/kill-switch", async () => {
     await delay(80);

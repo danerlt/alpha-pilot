@@ -73,3 +73,22 @@ export function orderSideForIntent(
   if (intent === "OPEN_LONG" || intent === "CLOSE_SHORT") return "BUY";
   return "SELL";
 }
+
+export function effectiveOrderIntent(intent: OrderIntent, reduceOnly: boolean): OrderIntent {
+  return reduceOnly ? "REDUCE" : intent;
+}
+
+/** 对冲拦截只针对开仓。Reduce-Only / 平仓不受默认 OPEN_LONG 影响。 */
+export function isHedgeOpenBlocked(
+  intent: OrderIntent,
+  holdingSide: PositionSide | null | undefined,
+  futures: boolean,
+  reduceOnly: boolean,
+): boolean {
+  if (!futures || reduceOnly) return false;
+  const effective = effectiveOrderIntent(intent, reduceOnly);
+  return (
+    (effective === "OPEN_SHORT" && holdingSide === "LONG") ||
+    (effective === "OPEN_LONG" && holdingSide === "SHORT")
+  );
+}

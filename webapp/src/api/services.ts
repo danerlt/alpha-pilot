@@ -41,6 +41,7 @@ import {
   fromWireTaskStatus,
   fromWireKillSwitch,
   fromWireHealth,
+  fromWireEngineHeartbeat,
   type WireAccount,
   type WireAttribution,
   type WireCatchup,
@@ -72,6 +73,7 @@ import {
   type WireTaskStatus,
   type WireKillSwitch,
   type WireHealth,
+  type WireEngineHeartbeat,
 } from "./wire";
 import type {
   AccountSnapshot,
@@ -181,9 +183,9 @@ export const marketApi = {
     http<WireMarketSymbol[]>("/api/market/symbols").then((ws) =>
       ws.map(fromWireMarketSymbol),
     ),
-  klines: (symbol: string, interval: string, limit = 180) =>
+  klines: (symbol: string, interval: string, limit = 180, marketType: MarketType = "SPOT") =>
     http<WireKline[]>(
-      `/api/market/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
+      `/api/market/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}&market_type=${encodeURIComponent(marketType)}`,
     ).then((ws) => ws.map(fromWireKline)),
   ticker: (symbol: string, marketType: MarketType) =>
     http<WireTicker>(
@@ -460,6 +462,11 @@ export const tasksApi = {
 
 export const healthApi = {
   get: () => http<WireHealth>("/api/health").then(fromWireHealth),
+};
+
+export const engineApi = {
+  heartbeat: () =>
+    http<WireEngineHeartbeat>("/api/engine/heartbeat", { signal: AbortSignal.timeout(8_000) }).then(fromWireEngineHeartbeat),
 };
 
 export type { RiskLimits };

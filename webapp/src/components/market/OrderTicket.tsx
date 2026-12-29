@@ -17,6 +17,8 @@ import {
   isFutures,
   leverageCap,
   marketTypeLabel,
+  effectiveOrderIntent,
+  isHedgeOpenBlocked,
   orderSideForIntent,
 } from "@/lib/market";
 import { Card, Dot, Pill } from "@/components/ui/atoms";
@@ -86,7 +88,7 @@ export function OrderTicket({
     setPlaceError(null);
   }, [symbol, marketType, assetClass]);
 
-  const effectiveIntent = reduceOnly ? "REDUCE" : intent;
+  const effectiveIntent = effectiveOrderIntent(intent, reduceOnly);
   const side: "BUY" | "SELL" = orderSideForIntent(effectiveIntent, holdingSide);
 
   const payload = useMemo<OrderTicketPayload>(
@@ -137,7 +139,7 @@ export function OrderTicket({
   })();
 
   const halted = risk?.state === "HALTED";
-  const opening = intent === "OPEN_LONG" || intent === "OPEN_SHORT";
+  const opening = effectiveIntent === "OPEN_LONG" || effectiveIntent === "OPEN_SHORT";
   const coin = symbol.replace("USDT", "");
 
   const items = precheck?.items ?? [];
@@ -152,11 +154,8 @@ export function OrderTicket({
   const qtyOk = payload.qty > 0;
   const missingSl = opening && !parseFloat(sl);
   const leverageOver = futures && leverage > cap;
-  const hedgeBlocked =
-    futures &&
-    ((intent === "OPEN_SHORT" && holdingSide === "LONG") ||
-      (intent === "OPEN_LONG" && holdingSide === "SHORT"));
-  const spotShortBlocked = !futures && (intent === "OPEN_SHORT" || intent === "CLOSE_SHORT");
+  const hedgeBlocked = isHedgeOpenBlocked(intent, holdingSide, futures, reduceOnly);
+  const spotShortBlocked = !futures && !reduceOnly && (intent === "OPEN_SHORT" || intent === "CLOSE_SHORT");
 
   const hardBlocked =
     !canTrade || physicalFails.length > 0 || missingSl || leverageOver || hedgeBlocked || spotShortBlocked;
@@ -406,7 +405,7 @@ export function OrderTicket({
           color: submitted ? "var(--ap-mint)" : "var(--ap-bg-0)",
         }}
       >
-        {submitted ? "已提交" : busy ? "提交中…" : !canTrade ? "无手动下单权限" : `提交 ${INTENT_LABEL[intent]} ${coin}`}
+        {submitted ? "已提交" : busy ? "提交中…" : !canTrade ? "无手动下单权限" : `提交 ${INTENT_LABEL[effectiveIntent]} ${coin}`}
       </button>
 
       <ConfirmDialog

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
 import { server } from "@/test/setup";
 import { ApiError } from "./client";
-import { authApi, commandsApi, marketApi, ordersApi, positionsApi, strategyApi } from "./services";
+import { authApi, commandsApi, engineApi, marketApi, ordersApi, positionsApi, strategyApi } from "./services";
 
 describe("守卫预检（拒绝路径必测）", () => {
   it("开仓未设止损 → REJECT，sl_distance 项 fail（soft）", async () => {
@@ -153,6 +153,26 @@ describe("第一阶段契约调用", () => {
     );
     await commandsApi.resume("manual_resume");
     expect(body).toMatchObject({ confirmation: "RESUME", reason: "manual_resume" });
+  });
+
+  it("K 线请求带上 market_type", async () => {
+    let seen: string | null = null;
+    server.use(
+      http.get("/api/market/klines", ({ request }) => {
+        seen = new URL(request.url).searchParams.get("market_type");
+        return HttpResponse.json({ success: true, code: "0", message: "ok", data: [] });
+      }),
+    );
+    await marketApi.klines("BTCUSDT", "15m", 8, "USDM_PERP");
+    expect(seen).toBe("USDM_PERP");
+  });
+
+  it("心跳接口返回 grace_started_at 并映射为领域字段", async () => {
+    const hb = await engineApi.heartbeat();
+    expect(hb.engineStatus).toBe("available");
+    expect(hb.graceStartedAt).toBeTruthy();
+    expect(hb.positionMonitor.lastOkAt).toBeTruthy();
+    expect(hb.strategyLoop.lastOkAt).toBeTruthy();
   });
 
   it("修改硬风控走 POST /api/risk/limits 且带确认口令", async () => {

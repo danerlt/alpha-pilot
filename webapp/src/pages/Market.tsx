@@ -46,24 +46,24 @@ export default function Market() {
   const [obTab, setObTab] = useState<"book" | "trades">("book");
 
   const { data: symbols = [] } = useMarketSymbols();
-  const { data: klines = [] } = useKlines(symbol, tf);
+  const { data: klines = [] } = useKlines(symbol, tf, marketType);
   const { data: ticker } = useTicker(symbol, marketType);
   const { data: positions = [] } = usePositions();
 
-  // 盘口/逐笔走 /ws/market 行情流（handoff P2b），一连接一 symbol
+  // 盘口/逐笔走 /ws/market 行情流（handoff P2b），一连接一 (symbol, market_type)
   const [book, setBook] = useState<OrderBook | null>(null);
   const [recent, setRecent] = useState<RecentTrade[]>([]);
   useEffect(() => {
     setBook(null);
     setRecent([]);
-    return subscribeMarketStream(symbol, {
+    return subscribeMarketStream(symbol, marketType, {
       onDepth: setBook,
       onTrade: (t) => setRecent((prev) => [t, ...prev].slice(0, 20)),
     });
-  }, [symbol]);
+  }, [symbol, marketType]);
 
   const cur = symbols.find((s) => s.symbol === symbol && s.marketType === marketType) ?? symbols.find((s) => s.symbol === symbol);
-  const price = cur?.price ?? 0;
+  const price = ticker?.lastPrice ?? cur?.price ?? 0;
   const chg = cur?.changePct24h ?? 0;
   const regime = cur?.regime ?? "ranging";
   const futures = marketType !== "SPOT";

@@ -14,7 +14,7 @@ import type {
   EventItem,
   RiskState,
 } from "./types";
-import { mockAccount, mockRiskState } from "./mock/data";
+import { mockAccount, mockRiskState, mockSymbols } from "./mock/data";
 
 export type Scene = "ok" | "warn" | "halted";
 
@@ -22,6 +22,7 @@ export interface TickerUpdate {
   symbol: string;
   price: number;
   changePct24h: number;
+  marketType?: string;
 }
 
 export type ConnectionState = "connected" | "connecting" | "disconnected";
@@ -73,7 +74,9 @@ class MockStream implements Stream {
   private cycleTimers: ReturnType<typeof setTimeout>[] = [];
   private scene: Scene = "ok";
   private equity = mockAccount.equity;
-  private prices: Record<string, number> = { BTCUSDT: 68863.92, ETHUSDT: 3219.92 };
+  private prices: Record<string, number> = Object.fromEntries(
+    mockSymbols.map((s) => [`${s.symbol}:${s.marketType}`, s.price]),
+  );
   private seq = 0;
   private decisionSeq = 0;
 
@@ -146,12 +149,14 @@ class MockStream implements Stream {
           ts: nowTs().slice(0, 5),
           equity: Math.round(this.equity * 100) / 100,
         });
-        for (const sym of Object.keys(this.prices)) {
-          this.prices[sym] *= 1 + (Math.random() - 0.5) * 0.0008;
+        for (const row of mockSymbols) {
+          const key = `${row.symbol}:${row.marketType}`;
+          this.prices[key] *= 1 + (Math.random() - 0.5) * 0.0008;
           this.emit("market.ticker", {
-            symbol: sym,
-            price: Math.round(this.prices[sym] * 100) / 100,
-            changePct24h: sym === "BTCUSDT" ? 2.14 : -0.62,
+            symbol: row.symbol,
+            marketType: row.marketType,
+            price: Math.round(this.prices[key] * 100) / 100,
+            changePct24h: row.changePct24h,
           });
         }
       }, 4000),

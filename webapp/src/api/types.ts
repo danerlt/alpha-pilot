@@ -384,6 +384,26 @@ export interface HealthStatus {
   version: string | null;
 }
 
+export type EngineHeartbeatStatus = "available" | "unavailable" | "starting";
+
+export interface LoopHeartbeat {
+  lastOkAt: string | null;
+  intervalSeconds: number;
+  staleAfterSeconds: number;
+  ageSeconds: number | null;
+  stale: boolean;
+}
+
+export interface EngineHeartbeat {
+  tradingMode: string;
+  engineStatus: EngineHeartbeatStatus;
+  checkedAt: string;
+  positionMonitor: LoopHeartbeat;
+  strategyLoop: LoopHeartbeat & { lastResult: string | null };
+  unavailableReasons: string[];
+  graceStartedAt: string;
+}
+
 export interface TaskStatus {
   taskId: string;
   status: string;

@@ -307,9 +307,13 @@ const basePrice: Record<string, number> = {
   DOGEUSDT: 0.1245,
 };
 
-export function genKlines(symbol: string, n = 180): Kline[] {
-  const base = basePrice[symbol] ?? 100;
-  const rnd = seeded(symbol.split("").reduce((a, c) => a + c.charCodeAt(0), 7));
+function marketBasePrice(symbol: string, marketType = "SPOT"): number {
+  return mockSymbols.find((s) => s.symbol === symbol && s.marketType === marketType)?.price ?? basePrice[symbol] ?? 100;
+}
+
+export function genKlines(symbol: string, n = 180, marketType = "SPOT"): Kline[] {
+  const base = marketBasePrice(symbol, marketType);
+  const rnd = seeded(symbol.split("").reduce((a, c) => a + c.charCodeAt(0), 7) + (marketType === "SPOT" ? 0 : 17));
   const out: Kline[] = [];
   let c = base * 0.96;
   const t0 = 1_780_000_000_000; // 固定起点，保证可复现
@@ -351,8 +355,8 @@ export function genTicker(symbol: string, marketType: MarketSymbol["marketType"]
   };
 }
 
-export function genOrderBook(symbol: string): OrderBook {
-  const p = basePrice[symbol] ?? 100;
+export function genOrderBook(symbol: string, marketType = "SPOT"): OrderBook {
+  const p = marketBasePrice(symbol, marketType);
   const rnd = seeded(99);
   const tick = p > 1000 ? 0.5 : p > 10 ? 0.01 : 0.0001;
   const mk = (dir: 1 | -1) =>
@@ -363,8 +367,8 @@ export function genOrderBook(symbol: string): OrderBook {
   return { asks: mk(1), bids: mk(-1) };
 }
 
-export function genRecentTrades(symbol: string): RecentTrade[] {
-  const p = basePrice[symbol] ?? 100;
+export function genRecentTrades(symbol: string, marketType = "SPOT"): RecentTrade[] {
+  const p = marketBasePrice(symbol, marketType);
   const rnd = seeded(7);
   return Array.from({ length: 20 }, (_, i) => ({
     ts: `14:2${3 - Math.floor(i / 10)}:${String(59 - i * 2).padStart(2, "0")}`,

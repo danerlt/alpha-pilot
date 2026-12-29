@@ -24,6 +24,8 @@ import type {
   LlmTestResult,
   NotificationSettings,
   EmergencyStopResult,
+  EngineHeartbeat,
+  EngineHeartbeatStatus,
   EngineStatus,
   HealthStatus,
   MarketSymbol,
@@ -138,6 +140,25 @@ export interface WireHealth {
   status?: string;
   trading_mode?: string | null;
   version?: string | null;
+}
+
+export interface WireLoopHeartbeat {
+  last_ok_at?: string | null;
+  interval_seconds: number;
+  stale_after_seconds: number;
+  age_seconds?: number | null;
+  stale: boolean;
+  last_result?: string | null;
+}
+
+export interface WireEngineHeartbeat {
+  trading_mode: string;
+  engine_status: string;
+  checked_at: string;
+  position_monitor: WireLoopHeartbeat;
+  strategy_loop: WireLoopHeartbeat;
+  unavailable_reasons?: string[];
+  grace_started_at: string;
 }
 export type WirePerfSummary = S["PerformanceSummaryOut"];
 export type WireMonthlyPnl = S["MonthlyPnlRead"];
@@ -533,6 +554,33 @@ export function fromWireHealth(w: WireHealth): HealthStatus {
     status: w.status ?? "unknown",
     tradingMode: w.trading_mode ?? null,
     version: w.version ?? null,
+  };
+}
+
+function asEngineStatus(v: string | null | undefined): EngineHeartbeatStatus {
+  if (v === "available" || v === "unavailable" || v === "starting") return v;
+  return "unavailable";
+}
+
+function fromWireLoop(w: WireLoopHeartbeat) {
+  return {
+    lastOkAt: w.last_ok_at ?? null,
+    intervalSeconds: w.interval_seconds,
+    staleAfterSeconds: w.stale_after_seconds,
+    ageSeconds: w.age_seconds ?? null,
+    stale: w.stale,
+  };
+}
+
+export function fromWireEngineHeartbeat(w: WireEngineHeartbeat): EngineHeartbeat {
+  return {
+    tradingMode: w.trading_mode,
+    engineStatus: asEngineStatus(w.engine_status),
+    checkedAt: w.checked_at,
+    positionMonitor: fromWireLoop(w.position_monitor),
+    strategyLoop: { ...fromWireLoop(w.strategy_loop), lastResult: w.strategy_loop.last_result ?? null },
+    unavailableReasons: w.unavailable_reasons ?? [],
+    graceStartedAt: w.grace_started_at,
   };
 }
 

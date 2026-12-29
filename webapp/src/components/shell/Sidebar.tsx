@@ -16,7 +16,8 @@ import { useApp } from "@/context/AppContext";
 import { useLogout, useMe } from "@/auth/auth";
 import { fmt, fmtPct } from "@/lib/format";
 import { Dot } from "@/components/ui/atoms";
-import { useKillSwitch } from "@/api/queries";
+import { useEngineHeartbeat, useKillSwitch } from "@/api/queries";
+import { engineLivenessLabel, resolveEngineLiveness } from "@/lib/engineDisplay";
 
 const NAV = [
   { to: "/", label: "主控制台", icon: LayoutDashboard },
@@ -34,7 +35,15 @@ const NAV = [
 export function Sidebar() {
   const { account } = useApp();
   const { data: engine } = useKillSwitch();
+  const heartbeat = useEngineHeartbeat();
+  const liveness = resolveEngineLiveness({ isError: heartbeat.isError, data: heartbeat.data });
   const paused = engine?.state === "paused";
+  const liveColor =
+    liveness === "available"
+      ? "var(--ap-mint)"
+      : liveness === "starting" || liveness === "pending"
+        ? "var(--ap-amber)"
+        : "var(--ap-rose)";
   const { data: user } = useMe();
   const logout = useLogout();
   const navigate = useNavigate();
@@ -114,9 +123,14 @@ export function Sidebar() {
       {/* 底部：引擎状态 + 用户卡 */}
       <div className="flex flex-col gap-2.5 border-t border-line-soft px-3.5 py-3">
         <div className="flex items-center gap-2">
-          <Dot color={paused ? "var(--ap-rose)" : "var(--ap-mint)"} glow={!paused} pulse={!paused} />
-          <span className="text-xs font-medium text-fg-2">{paused ? "引擎已暂停" : "引擎运行中"}</span>
-          <span className="ml-auto font-mono text-micro text-fg-4">{paused ? "paused" : "live"}</span>
+          <Dot color={liveColor} glow={liveness === "available"} pulse={liveness === "available"} />
+          <span className="text-xs font-medium text-fg-2">
+            {engineLivenessLabel(liveness)}
+            {paused ? " · 已暂停" : ""}
+          </span>
+          <span className="ml-auto font-mono text-micro text-fg-4">
+            {liveness === "available" ? (paused ? "paused" : "live") : liveness}
+          </span>
         </div>
         <div className="flex items-center gap-2 rounded-[9px] border border-line-soft bg-bg-2 p-2">
           <div

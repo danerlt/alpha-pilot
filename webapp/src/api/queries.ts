@@ -8,6 +8,7 @@ import {
   commandsApi,
   decisionsApi,
   eventsApi,
+  engineApi,
   healthApi,
   labApi,
   marketApi,
@@ -49,10 +50,10 @@ export const useEvents = () =>
 export const useMarketSymbols = () =>
   useQuery({ queryKey: qk.marketSymbols, queryFn: marketApi.symbols });
 
-export const useKlines = (symbol: string, tf: string, limit = 64) =>
+export const useKlines = (symbol: string, tf: string, marketType: MarketType, limit = 64) =>
   useQuery({
-    queryKey: qk.klines(symbol, tf),
-    queryFn: () => marketApi.klines(symbol, tf, limit),
+    queryKey: qk.klines(symbol, tf, marketType),
+    queryFn: () => marketApi.klines(symbol, tf, limit, marketType),
   });
 
 export const useTicker = (symbol: string, marketType: MarketType) =>
@@ -95,6 +96,17 @@ export const useHealth = () =>
     queryKey: qk.health,
     queryFn: healthApi.get,
     refetchInterval: 10_000,
+    retry: 1,
+  });
+
+export const useEngineHeartbeat = () =>
+  useQuery({
+    queryKey: qk.engineHeartbeat,
+    queryFn: engineApi.heartbeat,
+    refetchInterval: () => (typeof document !== "undefined" && document.visibilityState === "hidden" ? false : 5_000),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
     retry: 1,
   });
 

@@ -47,9 +47,10 @@ export function startStreamBridge() {
   });
 
   stream.subscribe("market.ticker", (t) => {
+    const marketType = t.marketType ?? (t as { market_type?: string }).market_type;
     queryClient.setQueryData<MarketSymbol[]>(qk.marketSymbols, (prev) =>
       prev?.map((s) =>
-        s.symbol === t.symbol
+        s.symbol === t.symbol && (!marketType || s.marketType === marketType)
           ? { ...s, price: t.price, changePct24h: t.changePct24h }
           : s,
       ),
