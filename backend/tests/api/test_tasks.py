@@ -139,3 +139,59 @@ def test_trader_cannot_read_non_emergency_task(client):
     r = cli.get(f"/api/tasks/{task_id}")
     assert r.json()["success"] is False
     assert r.json()["code"] == "400004"
+
+
+def test_admin_cross_mode_task_is_not_found(client):
+    cli, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(
+            task_type="MANUAL_CLOSE_ALL", payload={"account_id": 1},
+            status="SUCCESS", attempts=1, trading_mode="mainnet",
+            result_json={"closed": 3},
+        )
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["success"] is False
+    assert body["code"] == "400005"
+    assert body["data"] is None
+
+
+def test_trader_cross_mode_emergency_task_is_not_found(client):
+    _, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(
+            task_type="EMERGENCY_STOP", payload={},
+            status="SUCCESS", attempts=1, trading_mode="mainnet",
+            result_json={"cancelled": 2},
+        )
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    cli = _role_client(engine, "trader")
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["success"] is False
+    assert body["code"] == "400005"
+    assert body["data"] is None
+
+
+def test_trader_cross_mode_non_emergency_task_is_not_found_not_forbidden(client):
+    _, engine = client
+    with Session(engine) as s:
+        obj = TaskRequest(
+            task_type="MANUAL_CLOSE_ALL", payload={},
+            status="SUCCESS", attempts=1, trading_mode="mainnet",
+            result_json={"closed": 1},
+        )
+        s.add(obj)
+        s.commit()
+        task_id = obj.id
+    cli = _role_client(engine, "trader")
+    r = cli.get(f"/api/tasks/{task_id}")
+    assert r.json()["success"] is False
+    assert r.json()["code"] == "400005"

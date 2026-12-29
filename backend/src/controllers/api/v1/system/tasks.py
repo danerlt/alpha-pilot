@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.common.api_response import api_response
 from src.common.exception.errors import DBException, ServiceException
 from src.common.response.response_code import ErrorCode
+from src.configs.app_configs import get_settings
 from src.controllers.dependencies import get_current_user
 from src.cruds.task_request_crud import task_request_crud
 from src.db.session import get_db
@@ -19,6 +20,12 @@ from src.services.auth import ensure_user_is_admin
 from src.services.system.permissions import has_permission
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
+
+
+def _trading_mode() -> str:
+    settings = get_settings()
+    mode = settings.TRADING_MODE
+    return mode.value if hasattr(mode, "value") else str(mode)
 
 
 @router.get("/{task_id}")
@@ -38,7 +45,8 @@ def get_task(
         raise ServiceException("Forbidden: requires admin or system.emergency_stop", error_code=ErrorCode.FORBIDDEN)
 
     task = task_request_crud.get_or_none(db, task_id)
-    if task is None:
+    # 跨模式与不存在使用同一错误, 避免先按任务类型返回 403 暴露另一模式任务
+    if task is None or task.trading_mode != _trading_mode():
         raise DBException(error_code=ErrorCode.NOT_FOUND, message="task not found")
     if not is_admin and task.task_type != "EMERGENCY_STOP":
         raise ServiceException("Forbidden: traders can only read emergency-stop tasks", error_code=ErrorCode.FORBIDDEN)
