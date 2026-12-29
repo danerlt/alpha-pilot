@@ -13,7 +13,7 @@
 
 ### 1.1 现状
 
-AlphaPilot 是面向 Binance 的 AI 自主数字货币现货交易系统，已实现 Phase 1/2 + Phase 3 收尾。当前后端结构：
+AlphaPilot 是面向 Binance 的 AI 自主交易系统。本文写于 2026-04-30，当时产品按数字货币现货闭环描述；现行第一阶段范围见 [`docs/第一阶段范围.md`](../../第一阶段范围.md)。当时已实现 Phase 1/2 + Phase 3 收尾。当前后端结构：
 
 - 单 FastAPI 进程，APScheduler 内嵌在 `lifespan`（策略循环 15min、持仓监控 10s）
 - 业务按 DDD 风格组织（`src/{execution,insight,strategy,events,control,services,workers,...}/`）

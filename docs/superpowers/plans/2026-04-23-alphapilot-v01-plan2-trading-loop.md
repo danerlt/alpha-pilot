@@ -1,5 +1,7 @@
 # AlphaPilot V0.1 Plan 2 — Trading Loop Implementation Plan
 
+> **2026-12-29**：本文是当时交易闭环计划。其中「不支持做空」是历史范围。现行第一阶段合约允许开空，见 [`docs/第一阶段范围.md`](../../第一阶段范围.md)。
+>
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在 Plan 1 foundation 之上落地 V0.1 的完整交易闭环——从 K 线拉取 → 指标计算 → 因子合成 → Regime 分类 → AI Pipeline（Prompt → Decision → Review）→ Guard 校验 → 下单执行 → 止损止盈监控。端到端在 Testnet 上跑通一次完整决策循环。

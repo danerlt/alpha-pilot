@@ -1,5 +1,7 @@
 # AlphaPilot Plan 1: Project Foundation
 
+> **2026-12-29**：本文是当时脚手架计划。其中「V0.1 仅做多」是历史范围。现行第一阶段见 [`docs/第一阶段范围.md`](../../第一阶段范围.md)。
+>
 > **For agentic workers:** REQUIRED: Use superpowers:subagent-driven-development (if subagents available) or superpowers:executing-plans to implement this plan. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 搭建完整的项目脚手架，包含 Docker Compose 环境、PostgreSQL 数据库模型、Alembic 迁移、FastAPI 骨架服务和 Makefile 统一入口，交付一个可启动并通过健康检查的后端服务。

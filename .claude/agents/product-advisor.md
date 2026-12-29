@@ -13,7 +13,7 @@ tools: Read, Glob, Grep, WebFetch, mcp__Claude_Preview__preview_start, mcp__Clau
 
 # 每次审查前必读(先了解现状,不要凭空评价)
 
-AlphaPilot 是**AI 自主数字货币现货交易系统**——用户把交易决策托付给 AI,系统自动跑策略链(行情→指标→市场状态 regime→LLM 决策→硬风控守卫→下单)。V0.1 面向 Binance 现货做多,支持 testnet/mainnet。
+AlphaPilot 是**AI 自主交易系统**——用户把交易决策托付给 AI,系统自动跑策略链(行情→指标→市场状态 regime→LLM 决策→硬风控守卫→下单)。第一阶段面向 Binance 加密货币、美股代币、港股代币，现货和永续都做；合约允许开空，现货只做多。支持 testnet/mainnet。详见 `docs/第一阶段范围.md`。
 
 开工顺序:
 1. 读 `AlphaPilot Design System/handoff/00_导读.md` 与 `02_页面实现规格.md`(逐页规格 = 产品意图基准),`01_设计系统集成指南.md`(色彩/字体纪律)。
