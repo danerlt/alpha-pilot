@@ -1,7 +1,16 @@
-/** 风控阈值展示：兼容后端小数（0.03）与 mock 百分数（3）。 */
+/** 风控阈值展示：接口值为小数（0.03 = 3%）。用户输入一律按百分数解释。 */
 
 export function toPctPoints(value: number): number {
-  return Math.abs(value) <= 1 ? value * 100 : value;
+  return value * 100;
+}
+
+/** 用户输入的百分数 → 契约小数。输入 1 表示 1% → 0.01；输入 0.5 表示 0.5% → 0.005。 */
+export function parsePctInput(input: string): number | null {
+  const trimmed = input.trim().replace(/%$/, "");
+  if (!trimmed) return null;
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric)) return null;
+  return numeric / 100;
 }
 
 export function formatLimitPct(value: number, digits = 2): string {

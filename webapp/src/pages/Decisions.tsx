@@ -238,9 +238,11 @@ export default function Decisions() {
                         tone={
                           o.status === "FILLED"
                             ? "mint"
-                            : o.status === "WORKING"
+                            : o.status === "WORKING" || o.status === "PARTIAL"
                               ? "cyan"
-                              : "default"
+                              : o.status === "FAILED"
+                                ? "rose"
+                                : "default"
                         }
                       >
                         {o.status}

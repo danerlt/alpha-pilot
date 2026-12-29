@@ -23,10 +23,9 @@ import {
   usePerformanceSummary,
   usePositions,
   useKillSwitch,
-  useRiskLimits,
 } from "@/api/queries";
 import { useConnectionState } from "@/hooks/useConnectionState";
-import { formatDayLossPct, formatLimitPct } from "@/lib/limits";
+import { formatDayLossPct } from "@/lib/limits";
 import { commandsApi } from "@/api/services";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { bizErrorMessage } from "@/lib/bizErrors";
@@ -41,7 +40,6 @@ export default function Dashboard() {
   const { risk, account } = useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: limits } = useRiskLimits();
   const { data: engine } = useKillSwitch();
   const conn = useConnectionState();
   const { data: decisions = [] } = useDecisions();
@@ -176,12 +174,7 @@ export default function Dashboard() {
                 <Stat label="Sharpe" value={perf.sharpe.toFixed(2)} sub="risk-adjusted" />
               </Card>
               <Card dense>
-                <Stat
-                  label="最大回撤"
-                  value={fmtPct(perf.maxDD)}
-                  sub={limits ? `日亏熔断 −${formatLimitPct(limits.maxDailyLossPct)}` : "阈值取自风控接口"}
-                  tone="neg"
-                />
+                <Stat label="最大回撤" value={fmtPct(perf.maxDD)} sub="阈值 −8%" tone="neg" />
               </Card>
               <Card dense>
                 <Stat label="平均持仓时长" value={perf.avgHold} sub="已平仓口径" />

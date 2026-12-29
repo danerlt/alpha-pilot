@@ -15,7 +15,7 @@ import { qk } from "@/api/queryClient";
 import { strategyApi } from "@/api/services";
 import type { RiskLimits, StrategyCard } from "@/api/types";
 import { usePermission } from "@/auth/permissions";
-import { formatLimitPct } from "@/lib/limits";
+import { formatLimitPct, parsePctInput, toPctPoints } from "@/lib/limits";
 import { bizErrorMessage } from "@/lib/bizErrors";
 
 const EDITABLE: { key: keyof RiskLimits; wire: string; label: string; kind: "pct" | "int" | "lev" | "mode" }[] = [
@@ -59,8 +59,13 @@ export default function Risk() {
       const nextRaw = draft[f.wire];
       if (nextRaw == null || nextRaw === "") return [];
       const beforeVal = rawLimits[f.key];
-      const numeric = Number(nextRaw);
-      const afterVal = f.kind === "mode" ? nextRaw : f.kind === "pct" && numeric > 1 ? numeric / 100 : numeric;
+      const afterVal =
+        f.kind === "mode"
+          ? nextRaw
+          : f.kind === "pct"
+            ? parsePctInput(nextRaw)
+            : Number(nextRaw);
+      if (afterVal == null || (typeof afterVal === "number" && !Number.isFinite(afterVal))) return [];
       if (String(beforeVal ?? "") === String(afterVal)) return [];
       return [{
         ...f,
@@ -171,9 +176,15 @@ export default function Risk() {
                   <input
                     value={draft[f.wire] ?? ""}
                     onChange={(e) => setDraft((prev) => ({ ...prev, [f.wire]: e.target.value }))}
-                    placeholder={displayLimit(f.kind, rawLimits[f.key])}
+                    placeholder={
+                      f.kind === "pct" && rawLimits[f.key] != null
+                        ? toPctPoints(Number(rawLimits[f.key])).toFixed(2)
+                        : displayLimit(f.kind, rawLimits[f.key])
+                    }
                     className="flex-1 rounded-sm border border-line bg-bg-3 px-2 py-1.5 font-mono text-xs text-fg-1 outline-none"
                   />
+                  {f.kind === "pct" && <span className="w-4 font-mono text-fg-2">%</span>}
+                  {f.kind === "lev" && <span className="w-4 font-mono text-fg-2">x</span>}
                 </label>
               ))}
               <input

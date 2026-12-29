@@ -27,12 +27,13 @@ import {
 } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TwoFaDialog } from "@/components/settings/TwoFaDialog";
-import { commandsApi, settingsApi, tasksApi } from "@/api/services";
+import { commandsApi, settingsApi } from "@/api/services";
 import {
   useExchangeSettings,
   useKillSwitch,
   useLlmSettings,
   useNotificationSettings,
+  useTask,
 } from "@/api/queries";
 import { bizErrorMessage } from "@/lib/bizErrors";
 import type { EmergencyStopResult } from "@/api/types";
@@ -712,6 +713,31 @@ function AccountSection() {
     }
   });
   const [taskId, setTaskId] = useState<string | null>(() => sessionStorage.getItem("ap.estop.task"));
+  const taskQuery = useTask(taskId);
+
+  useEffect(() => {
+    if (!taskQuery.data) return;
+    const status = taskQuery.data.status.toLowerCase();
+    if (taskQuery.data.result) {
+      setStopResult(taskQuery.data.result);
+      sessionStorage.setItem("ap.estop.result", JSON.stringify(taskQuery.data.result));
+      if (taskId) sessionStorage.setItem("ap.estop.task", taskId);
+      setStopError(null);
+      void queryClient.invalidateQueries({ queryKey: qk.positions });
+      void queryClient.invalidateQueries({ queryKey: qk.orders });
+      void queryClient.invalidateQueries({ queryKey: qk.killSwitch });
+      return;
+    }
+    if (status === "failed") {
+      setStopError(taskQuery.data.errorMessage || "急停任务失败，未返回分步明细");
+    }
+  }, [taskQuery.data, taskId, queryClient]);
+
+  useEffect(() => {
+    if (taskQuery.isError) {
+      setStopError(bizErrorMessage(taskQuery.error, "查询急停任务失败"));
+    }
+  }, [taskQuery.isError, taskQuery.error]);
 
   const emergencyStop = async () => {
     setStopping(true);
@@ -719,29 +745,10 @@ function AccountSection() {
     try {
       const accepted = await commandsApi.emergencyStop("manual");
       setTaskId(accepted.taskId);
+      sessionStorage.setItem("ap.estop.task", accepted.taskId);
       setStopOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ["killSwitch"] });
-      let result: EmergencyStopResult | null = null;
-      for (let i = 0; i < 20; i++) {
-        const task = await tasksApi.get(accepted.taskId);
-        if (task.result) {
-          result = task.result;
-          break;
-        }
-        if (task.status === "FAILED" || task.status === "failed") {
-          throw new Error(task.errorMessage || "急停任务失败");
-        }
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      if (!result) {
-        setStopError("急停已受理，引擎已暂停，但尚未取到分步明细，请稍后刷新任务状态。");
-      } else {
-        setStopResult(result);
-        sessionStorage.setItem("ap.estop.result", JSON.stringify(result));
-        sessionStorage.setItem("ap.estop.task", accepted.taskId);
-      }
-      await queryClient.invalidateQueries({ queryKey: ["positions"] });
-      await queryClient.invalidateQueries({ queryKey: ["orders"] });
+      await queryClient.invalidateQueries({ queryKey: qk.killSwitch });
+      await queryClient.invalidateQueries({ queryKey: qk.task(accepted.taskId) });
     } catch (e) {
       setStopError(bizErrorMessage(e, "紧急停止失败"));
     } finally {
@@ -807,14 +814,7 @@ function AccountSection() {
               单次调用原子急停接口。当前引擎：{engine?.state === "paused" ? "已暂停" : engine?.state === "active" ? "运行中" : "未知"}
             </div>
           </div>
-          {engine?.state === "paused" ? (
-            <button
-              onClick={() => setResumeOpen(true)}
-              className="cursor-pointer rounded-[9px] border border-mint bg-mint-soft px-4 py-[9px] text-xs font-semibold text-mint hover:brightness-110"
-            >
-              人工恢复
-            </button>
-          ) : (
+          <div className="flex shrink-0 gap-2">
             <button
               onClick={() => {
                 setStopError(null);
@@ -824,12 +824,23 @@ function AccountSection() {
             >
               紧急停止
             </button>
-          )}
+            {engine?.state === "paused" && (
+              <button
+                onClick={() => setResumeOpen(true)}
+                className="cursor-pointer rounded-[9px] border border-mint bg-mint-soft px-4 py-[9px] text-xs font-semibold text-mint hover:brightness-110"
+              >
+                人工恢复
+              </button>
+            )}
+          </div>
         </div>
         {stopError && <div className="mt-3 text-xs text-rose">{stopError}</div>}
         {resumeError && <div className="mt-3 text-xs text-rose">{resumeError}</div>}
         {taskId && (
           <div className="mt-3 font-mono text-micro text-fg-4">任务 {taskId}</div>
+        )}
+        {taskId && !stopResult && !stopError && (
+          <div className="mt-2 text-xs text-fg-3">急停已受理，正在等待分步结果…</div>
         )}
         {stopResult && (
           <div className="mt-3 rounded-sm border border-line-soft bg-bg-3 px-3 py-2.5 text-xs text-fg-2">

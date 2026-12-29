@@ -110,7 +110,7 @@ export interface Position {
   closeReason: CloseReason;
 }
 
-export type OrderStatus = "FILLED" | "WORKING" | "CANCELED";
+export type OrderStatus = "FILLED" | "WORKING" | "PARTIAL" | "CANCELED" | "FAILED";
 export type OrderType = "MARKET" | "LIMIT" | "STOP" | "TAKE_PROFIT";
 
 export interface Order {

@@ -2,8 +2,9 @@ import { Bell, BrainCircuit, Search } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { formatDayLossPct } from "@/lib/limits";
 import { Dot } from "@/components/ui/atoms";
-import { useKillSwitch } from "@/api/queries";
+import { useKillSwitch, useRiskLimits } from "@/api/queries";
 import { useConnectionState } from "@/hooks/useConnectionState";
+import { formatLimitPct } from "@/lib/limits";
 
 const RISK_CFG = {
   OK: { color: "var(--ap-mint)", label: "风控正常", cls: "text-mint" },
@@ -24,6 +25,7 @@ export function Topbar({
 }) {
   const { risk } = useApp();
   const { data: engine } = useKillSwitch();
+  const { data: limits } = useRiskLimits();
   const conn = useConnectionState();
   const cfg = RISK_CFG[risk?.state ?? "OK"];
   const paused = engine?.state === "paused";
@@ -45,7 +47,8 @@ export function Topbar({
         <span className={`text-xs font-semibold ${cfg.cls}`}>{cfg.label}</span>
         {risk && (
           <span className="whitespace-nowrap font-mono text-xs text-fg-3">
-            仓位 {risk.positionsPct}% · 日损 {formatDayLossPct(risk.dayLossPct)} ·{" "}
+            仓位 {risk.positionsPct}% · 日损 {formatDayLossPct(risk.dayLossPct)}
+            {limits ? ` / 熔断 −${formatLimitPct(limits.maxDailyLossPct)}` : ""} ·{" "}
             {risk.regime}
           </span>
         )}

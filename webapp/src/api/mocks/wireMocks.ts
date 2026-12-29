@@ -216,7 +216,7 @@ export function toWireOrder(o: Order): WireOrder {
     symbol: o.symbol,
     side: o.side,
     order_type: o.type,
-    status: o.status,
+    status: o.status === "PARTIAL" ? "partially_filled" : o.status === "FAILED" ? "failed" : o.status === "WORKING" ? "pending" : o.status === "CANCELED" ? "cancelled" : "filled",
     quantity: o.qty,
     price: o.price,
     avg_fill_price: o.status === "FILLED" ? o.price : null,

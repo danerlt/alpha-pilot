@@ -153,6 +153,7 @@ export const handlers = [
     const order = mock.mockOrders.find((o) => String(Number(o.id.replace(/\D/g, "")) || 1) === id);
     if (!order) return fail("600018", "订单不存在，无法撤销");
     if (order.status === "FILLED") return fail("600018", "订单已成交，无法撤销");
+    if (order.status === "FAILED") return fail("600018", "订单已失败，无法撤销");
     if (order.status === "CANCELED" || cancelledOrderIds.has(id)) {
       return ok({ order_id: Number(id), status: "cancelled", filled_quantity: order.filledQuantity, message: null });
     }
@@ -668,11 +669,13 @@ export const handlers = [
     engineState.state = "paused";
     const taskId = `task_estop_${emergencyTasks.size + 1}`;
     const cancelOk = body.cancel_open_orders
-      ? mock.mockOrders.filter((o) => o.status === "WORKING").map((o) => ({ id: o.id, symbol: o.symbol }))
+      ? mock.mockOrders
+          .filter((o) => o.status === "WORKING" || o.status === "PARTIAL")
+          .map((o) => ({ id: o.id, symbol: o.symbol }))
       : [];
     if (body.cancel_open_orders) {
       mock.mockOrders.forEach((o) => {
-        if (o.status === "WORKING") o.status = "CANCELED";
+        if (o.status === "WORKING" || o.status === "PARTIAL") o.status = "CANCELED";
       });
     }
     const closeOk = mock.mockPositions.map((p) => ({ id: p.id, symbol: p.symbol }));

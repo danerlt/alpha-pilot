@@ -162,6 +162,8 @@ export const mockOrders: Order[] = [
   { id: "o_4", ts: "13:45:12", symbol: "ETHUSDT", side: "BUY", type: "LIMIT", qty: 0.82, price: 3240, status: "FILLED", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: 3, filledQuantity: 0.82 },
   { id: "o_5", ts: "10:15:30", symbol: "BTCUSDT", side: "SELL", type: "MARKET", qty: 0.062, price: 68903.2, status: "FILLED", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: true, intent: "CLOSE_LONG", leverage: null, filledQuantity: 0.062 },
   { id: "o_6", ts: "15:02:11", symbol: "SOLUSDT", side: "SELL", type: "LIMIT", qty: 12, price: 143.2, status: "WORKING", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "SHORT", reduceOnly: false, intent: "OPEN_SHORT", leverage: 3, filledQuantity: 0 },
+  { id: "o_7", ts: "15:10:02", symbol: "ETHUSDT", side: "BUY", type: "LIMIT", qty: 0.5, price: 3200, status: "PARTIAL", marketType: "USDM_PERP", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: 3, filledQuantity: 0.2 },
+  { id: "o_8", ts: "15:11:40", symbol: "BNBUSDT", side: "BUY", type: "MARKET", qty: 0.1, price: 585.2, status: "FAILED", marketType: "SPOT", assetClass: "CRYPTO", positionSide: "LONG", reduceOnly: false, intent: "OPEN_LONG", leverage: null, filledQuantity: 0 },
 ];
 
 export const mockTrades: Trade[] = [

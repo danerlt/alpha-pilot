@@ -273,7 +273,11 @@ export function fromWireOrder(w: WireOrder): Order {
         ? "FILLED"
         : status === "CANCELED" || status === "CANCELLED"
           ? "CANCELED"
-          : "WORKING",
+          : status === "FAILED"
+            ? "FAILED"
+            : status === "PARTIALLY_FILLED" || status === "PARTIAL"
+              ? "PARTIAL"
+              : "WORKING",
     marketType: asMarketType(w.market_type),
     assetClass: asAssetClass(w.asset_class),
     positionSide: w.position_side ? asPositionSide(w.position_side) : null,

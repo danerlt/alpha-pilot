@@ -78,7 +78,7 @@ export default function Positions() {
     () => positions.reduce((s, p) => s + p.pnl, 0),
     [positions],
   );
-  const working = orders.filter((o) => o.status === "WORKING");
+  const working = orders.filter((o) => o.status === "WORKING" || o.status === "PARTIAL");
 
   const saveSltp = async () => {
     if (!editing) return;
@@ -217,12 +217,22 @@ export default function Positions() {
                     <td className="px-3 py-2.5 font-mono text-fg-1">{o.filledQuantity}</td>
                     <td className="px-3 py-2.5 font-mono text-fg-1">{fmt(o.price)}</td>
                     <td className="px-3 py-2.5">
-                      <Pill tone={o.status === "FILLED" ? "mint" : o.status === "WORKING" ? "cyan" : "default"}>
-                        {o.status}
+                      <Pill
+                        tone={
+                          o.status === "FILLED"
+                            ? "mint"
+                            : o.status === "WORKING" || o.status === "PARTIAL"
+                              ? "cyan"
+                              : o.status === "FAILED"
+                                ? "rose"
+                                : "default"
+                        }
+                      >
+                        {o.status === "PARTIAL" ? "PARTIALLY_FILLED" : o.status}
                       </Pill>
                     </td>
                     <td className="px-3 py-2.5">
-                      {canTrade && o.status === "WORKING" ? (
+                      {canTrade && (o.status === "WORKING" || o.status === "PARTIAL") ? (
                         <button
                           onClick={() => {
                             setActionError(null);
