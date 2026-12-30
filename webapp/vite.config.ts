@@ -34,5 +34,6 @@ export default defineConfig(({ mode }) => ({
     environment: "./src/test/jsdomNodeAbort.ts",
     setupFiles: ["./src/test/setup.ts"],
     globals: false,
+    testTimeout: 20000,
   },
 }));

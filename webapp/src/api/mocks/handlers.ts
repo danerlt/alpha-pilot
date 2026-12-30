@@ -47,6 +47,12 @@ function ok(data: unknown) {
   });
 }
 
+function findLabCandidate(id: string) {
+  return mock.mockLabCandidates.find(
+    (x) => x.id === id || String(Number(x.id.replace(/\D/g, "")) || 1) === id,
+  );
+}
+
 /** 模拟网络延迟，让 loading 态可见 */
 const LATENCY = 160;
 
@@ -380,25 +386,64 @@ export const handlers = [
   }),
   http.post("/api/lab/candidates/:id/start", async ({ params }) => {
     await delay(350);
-    const c = mock.mockLabCandidates.find((x) => x.id === params.id);
-    if (c) {
-      c.stage = "shadow";
-      c.shadowProgressPct = 2;
-      c.shadowDays = 0;
-      c.blockReason = "影子期进度 2% < 60%，继续观察";
-      c.promotable = false;
+    const c = findLabCandidate(String(params.id));
+    if (!c) return fail("400005", "候选不存在");
+    if (c.historyStatus !== "passed") {
+      return fail("400002", "历史验证未通过，不能开始影子运行");
     }
-    return ok({ ok: true });
+    c.stage = "SHADOW";
+    c.shadowProgressPct = 2;
+    c.shadowDays = 0;
+    c.blockReason = "影子期进度 2% < 60%，继续观察";
+    c.promotable = false;
+    return ok(wire.toWireLabCandidate(c));
   }),
-  http.post("/api/lab/candidates/:id/promote", async ({ params }) => {
+  http.post("/api/lab/candidates/:id/promote", async ({ params, request }) => {
     await delay(400);
-    const c = mock.mockLabCandidates.find((x) => x.id === params.id);
-    if (c) c.stage = "canary";
-    return ok({ ok: true });
+    const c = findLabCandidate(String(params.id));
+    if (!c) return fail("400005", "候选不存在");
+    if (c.stage === "SHADOW") {
+      const body = (await request.json().catch(() => ({}))) as {
+        canary_scope?: { symbols?: string[] };
+      };
+      const symbols = body.canary_scope?.symbols ?? [];
+      if (!Array.isArray(symbols) || symbols.length === 0) {
+        return fail("400002", "灰度必须带 canary_scope.symbols");
+      }
+      c.stage = "CANARY";
+      c.promotable = false;
+      c.blockReason = "灰度持续不足 7 日";
+      const versionId = mock.mockLabVersions.reduce((m, v) => Math.max(m, v.versionId), 0) + 1;
+      mock.mockLabVersions.forEach((v) => {
+        if (v.slot === "canary") v.isCurrentCanary = false;
+      });
+      mock.mockLabVersions.unshift({
+        versionId,
+        tradingMode: "testnet",
+        slot: "canary",
+        changeType: "lab_canary",
+        changes: c.paramChanges,
+        previousVersionId: mock.mockLabActiveVersions.canary?.versionId ?? null,
+        appliedAt: new Date().toISOString(),
+        rolledBackAt: null,
+        triggerSource: "manual_promote",
+        approvedBy: "admin",
+        candidateId: Number(c.id.replace(/\D/g, "")) || 1,
+        canaryScope: { symbols },
+        isCurrentLive: false,
+        isCurrentCanary: true,
+      });
+      mock.mockLabActiveVersions.canary = mock.mockLabVersions[0];
+    } else if (c.stage === "CANARY") {
+      c.stage = "LIVE";
+    }
+    return ok(wire.toWireLabCandidate(c));
   }),
   http.post("/api/lab/candidates/:id/terminate", async ({ params }) => {
     await delay(350);
-    const i = mock.mockLabCandidates.findIndex((x) => x.id === params.id);
+    const i = mock.mockLabCandidates.findIndex(
+      (x) => x.id === params.id || String(Number(x.id.replace(/\D/g, "")) || 1) === String(params.id),
+    );
     if (i >= 0) {
       const [c] = mock.mockLabCandidates.splice(i, 1);
       mock.mockLabHistory.unshift({
@@ -407,8 +452,111 @@ export const handlers = [
         title: `${c.title.slice(0, 20)}… 终止归档`,
         note: "人工终止",
       });
+      return ok(wire.toWireLabCandidate({ ...c, stage: "RETIRED" }));
     }
-    return ok({ ok: true });
+    return fail("400005", "候选不存在");
+  }),
+  http.post("/api/lab/candidates/:id/history-validate", async ({ params }) => {
+    await delay(350);
+    const c = findLabCandidate(String(params.id));
+    if (!c) return fail("400005", "候选不存在");
+    c.historyStatus = "passed";
+    c.historyCheckedAt = new Date().toISOString();
+    c.historyResult = { sample_count: c.sampleCount ?? 30, window: "14d", passed: true };
+    c.blockReason = undefined;
+    return ok(wire.toWireLabCandidate(c));
+  }),
+  http.get("/api/lab/learning-records", async ({ request }) => {
+    await delay(LATENCY);
+    const url = new URL(request.url);
+    const symbol = url.searchParams.get("symbol");
+    const marketType = url.searchParams.get("market_type");
+    const assetClass = url.searchParams.get("asset_class");
+    const positionSide = url.searchParams.get("position_side");
+    const rows = mock.mockLabLearningRecords.filter((r) => {
+      if (symbol && r.symbol !== symbol) return false;
+      if (marketType && r.marketType !== marketType) return false;
+      if (assetClass && r.assetClass !== assetClass) return false;
+      if (positionSide && r.positionSide !== positionSide) return false;
+      return true;
+    });
+    return ok(rows.map(wire.toWireLabLearningRecord));
+  }),
+  http.get("/api/lab/versions/active", async () => {
+    await delay(LATENCY);
+    return ok({
+      trading_mode: mock.mockLabActiveVersions.tradingMode,
+      live: mock.mockLabActiveVersions.live ? wire.toWireLabVersion(mock.mockLabActiveVersions.live) : null,
+      canary: mock.mockLabActiveVersions.canary ? wire.toWireLabVersion(mock.mockLabActiveVersions.canary) : null,
+    });
+  }),
+  http.get("/api/lab/versions", async () => {
+    await delay(LATENCY);
+    return ok(mock.mockLabVersions.map(wire.toWireLabVersion));
+  }),
+  http.post("/api/lab/versions/rollback", async ({ request }) => {
+    await delay(350);
+    const body = (await request.json()) as {
+      reason?: string;
+      slot?: string;
+      target_version_id?: number | null;
+    };
+    if (body.slot !== "live" && body.slot !== "canary") {
+      return fail("400002", "rollback_slot_required");
+    }
+    if (!body.reason || body.reason.length < 1) {
+      return fail("400002", "reason required");
+    }
+    if (body.slot === "live") {
+      const current = mock.mockLabActiveVersions.live;
+      const previous = mock.mockLabVersions.find((v) => v.versionId === current?.previousVersionId) ?? null;
+      if (current) {
+        current.isCurrentLive = false;
+        current.rolledBackAt = new Date().toISOString();
+      }
+      if (previous) previous.isCurrentLive = true;
+      mock.mockLabActiveVersions.live = previous;
+    } else {
+      const current = mock.mockLabActiveVersions.canary;
+      if (current) {
+        current.isCurrentCanary = false;
+        current.rolledBackAt = new Date().toISOString();
+      }
+      mock.mockLabActiveVersions.canary = null;
+    }
+    mock.mockLabHistory.unshift({
+      ts: "刚刚",
+      kind: "rollback",
+      title: `${body.slot} 槽回滚`,
+      note: body.reason,
+    });
+    return ok({
+      trading_mode: mock.mockLabActiveVersions.tradingMode,
+      live: mock.mockLabActiveVersions.live ? wire.toWireLabVersion(mock.mockLabActiveVersions.live) : null,
+      canary: mock.mockLabActiveVersions.canary ? wire.toWireLabVersion(mock.mockLabActiveVersions.canary) : null,
+    });
+  }),
+  http.get("/api/lab/evolution/status", async () => {
+    await delay(LATENCY);
+    return ok(wire.toWireLabEvolution(mock.mockLabEvolution));
+  }),
+  http.post("/api/lab/evolution/pause", async ({ request }) => {
+    await delay(250);
+    const body = (await request.json()) as { reason?: string };
+    mock.mockLabEvolution.state = "paused";
+    mock.mockLabEvolution.pausedAt = new Date().toISOString();
+    mock.mockLabEvolution.pausedBy = "admin";
+    mock.mockLabEvolution.pauseReason = body.reason ?? null;
+    return ok(wire.toWireLabEvolution(mock.mockLabEvolution));
+  }),
+  http.post("/api/lab/evolution/resume", async ({ request }) => {
+    await delay(250);
+    const body = (await request.json()) as { reason?: string };
+    mock.mockLabEvolution.state = "running";
+    mock.mockLabEvolution.pausedAt = null;
+    mock.mockLabEvolution.pausedBy = null;
+    mock.mockLabEvolution.pauseReason = body.reason ?? null;
+    return ok(wire.toWireLabEvolution(mock.mockLabEvolution));
   }),
 
   // ---------- 审计 / 报告 ----------

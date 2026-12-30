@@ -417,8 +417,13 @@ export interface SymbolConfig {
   maxPositionPct: number;
 }
 
-// ---------- 策略实验室（handoff/03 §3.5） ----------
-export type LabStage = "queued" | "shadow" | "canary" | "live" | "retired";
+// ---------- 策略实验室（契约 v1，issue #10） ----------
+export type LabStage = "QUEUED" | "SHADOW" | "CANARY" | "LIVE" | "RETIRED" | "ROLLED_BACK";
+export type LabSource = "manual" | "auto_cycle" | "auto_triggered";
+export type HistoryStatus = "pending" | "running" | "passed" | "failed";
+export type EvolutionState = "running" | "paused";
+export type LabSlot = "live" | "canary";
+export type LabChangeType = "lab_canary" | "lab_live" | "lab_rollback" | "manual_overlay";
 
 export interface LabMetricPair {
   k: string;
@@ -427,24 +432,138 @@ export interface LabMetricPair {
   better: "shadow" | "live" | "tie";
 }
 
+export interface LabMetricGroup {
+  assetClass: AssetClass | null;
+  marketType: MarketType;
+  positionSide: PositionSide;
+  metrics: LabMetricPair[];
+}
+
+export interface LabParamChange {
+  key: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface LabSampleScope {
+  from?: string;
+  to?: string;
+  tradingMode?: string;
+  [key: string]: unknown;
+}
+
+export interface LabHistoryResult {
+  [key: string]: unknown;
+}
+
 export interface LabCandidate {
   id: string;
   title: string;
-  source: "ai" | "manual";
+  description: string | null;
+  source: string;
   stage: LabStage;
+  params: Record<string, unknown>;
   shadowProgressPct: number;
   shadowDays: number;
   metrics: LabMetricPair[];
+  metricGroups: LabMetricGroup[];
   createdAt: string;
   promotable: boolean;
   blockReason?: string;
+  rollbackReason: string | null;
+  historyStatus: HistoryStatus | null;
+  historyResult: LabHistoryResult | null;
+  historyCheckedAt: string | null;
+  baseVersionId: number | null;
+  appliedVersionId: number | null;
+  evidenceJson: Record<string, unknown> | null;
+  paramChanges: LabParamChange[];
+  sampleScope: LabSampleScope | null;
+  sampleCount: number | null;
+  generatedAt: string | null;
 }
 
 export interface LabHistoryItem {
   ts: string;
-  kind: "promote" | "rollback" | "retire";
+  kind: "promote" | "rollback" | "retire" | "pause" | "resume" | "history" | "version" | "degrade";
   title: string;
   note?: string;
+}
+
+export interface LabLearningRecord {
+  id: string;
+  tradeId: string;
+  symbol: string;
+  assetClass: AssetClass | null;
+  marketType: MarketType;
+  positionSide: PositionSide;
+  tradingMode: string;
+  regimeAtOpen: string | null;
+  regimeAtClose: string | null;
+  reasoningText: string | null;
+  reasoningMissing: boolean;
+  pnl: number | null;
+  pnlPct: number | null;
+  fundingFeePnl: number | null;
+  pnlIncludesFunding: boolean;
+  exitReason: string | null;
+  parameterVersionId: number | null;
+  decisionId: string | null;
+  openedAt: string | null;
+  closedAt: string | null;
+}
+
+export interface LabLearningRecordQuery {
+  symbol?: string;
+  marketType?: MarketType;
+  assetClass?: AssetClass;
+  positionSide?: PositionSide;
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+export interface LabCanaryScope {
+  symbols: string[];
+}
+
+export interface LabVersion {
+  versionId: number;
+  tradingMode: string;
+  slot: LabSlot;
+  changeType: string;
+  changes: LabParamChange[];
+  previousVersionId: number | null;
+  appliedAt: string | null;
+  rolledBackAt: string | null;
+  triggerSource: string | null;
+  approvedBy: string | null;
+  candidateId: number | null;
+  canaryScope: LabCanaryScope | null;
+  isCurrentLive: boolean;
+  isCurrentCanary: boolean;
+}
+
+export interface LabActiveVersions {
+  tradingMode: string;
+  live: LabVersion | null;
+  canary: LabVersion | null;
+}
+
+export interface LabRollbackRequest {
+  reason: string;
+  slot: LabSlot;
+  targetVersionId?: number | null;
+}
+
+export interface LabEvolutionStatus {
+  state: EvolutionState;
+  pausedAt: string | null;
+  pausedBy: string | null;
+  pauseReason: string | null;
+  lastCycleAt: string | null;
+  lastCycleResult: string | null;
+  tradingMode: string;
 }
 
 // ---------- 审计 / 报告 ----------

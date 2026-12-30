@@ -24,8 +24,12 @@ import {
   fromWireExchangeSettings,
   fromWireExchangeTest,
   fromWireKline,
+  fromWireLabActiveVersions,
   fromWireLabCandidate,
+  fromWireLabEvolutionStatus,
   fromWireLabHistory,
+  fromWireLabLearningRecord,
+  fromWireLabVersion,
   fromWireLlmSettings,
   fromWireLlmTest,
   fromWireNotificationSettings,
@@ -50,8 +54,12 @@ import {
   type WireExchangeSettings,
   type WireExchangeTest,
   type WireKline,
+  type WireLabActiveVersions,
   type WireLabCandidate,
+  type WireLabEvolutionStatus,
   type WireLabHistory,
+  type WireLabLearningRecord,
+  type WireLabVersion,
   type WireLlmSettings,
   type WireLlmTest,
   type WireLogin,
@@ -78,6 +86,9 @@ import {
 import type {
   AccountSnapshot,
   AttributionDim,
+  LabCanaryScope,
+  LabLearningRecordQuery,
+  LabRollbackRequest,
   MarketType,
   OrderTicketPayload,
   RiskLimits,
@@ -231,6 +242,19 @@ export const strategyApi = {
   symbolConfigs: () => http<SymbolConfig[]>("/api/admin/symbols"),
 };
 
+function labLearningQuery(query: LabLearningRecordQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.symbol) params.set("symbol", query.symbol);
+  if (query.marketType) params.set("market_type", query.marketType);
+  if (query.assetClass) params.set("asset_class", query.assetClass);
+  if (query.positionSide) params.set("position_side", query.positionSide);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.limit != null) params.set("limit", String(query.limit));
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
 export const labApi = {
   candidates: () =>
     http<WireLabCandidate[]>("/api/lab/candidates").then((ws) =>
@@ -241,15 +265,54 @@ export const labApi = {
       ws.map(fromWireLabHistory),
     ),
   start: (id: string) =>
-    http<{ ok: boolean }>(`/api/lab/candidates/${id}/start`, { method: "POST" }),
-  promote: (id: string) =>
-    http<{ ok: boolean }>(`/api/lab/candidates/${id}/promote`, {
+    http<WireLabCandidate>(`/api/lab/candidates/${id}/start`, { method: "POST" }).then(
+      fromWireLabCandidate,
+    ),
+  promote: (id: string, canaryScope?: LabCanaryScope) =>
+    http<WireLabCandidate>(`/api/lab/candidates/${id}/promote`, {
       method: "POST",
-    }),
-  terminate: (id: string) =>
-    http<{ ok: boolean }>(`/api/lab/candidates/${id}/terminate`, {
+      body: canaryScope ? JSON.stringify({ canary_scope: { symbols: canaryScope.symbols } }) : undefined,
+    }).then(fromWireLabCandidate),
+  terminate: (id: string, reason = "") =>
+    http<WireLabCandidate>(`/api/lab/candidates/${id}/terminate`, {
       method: "POST",
-    }),
+      body: JSON.stringify({ reason }),
+    }).then(fromWireLabCandidate),
+  historyValidate: (id: string) =>
+    http<WireLabCandidate>(`/api/lab/candidates/${id}/history-validate`, {
+      method: "POST",
+    }).then(fromWireLabCandidate),
+  learningRecords: (query: LabLearningRecordQuery = {}) =>
+    http<WireLabLearningRecord[]>(`/api/lab/learning-records${labLearningQuery(query)}`).then((ws) =>
+      ws.map(fromWireLabLearningRecord),
+    ),
+  versions: (limit = 50) =>
+    http<WireLabVersion[]>(`/api/lab/versions?limit=${limit}`).then((ws) =>
+      ws.map(fromWireLabVersion),
+    ),
+  activeVersions: () =>
+    http<WireLabActiveVersions>("/api/lab/versions/active").then(fromWireLabActiveVersions),
+  rollback: (payload: LabRollbackRequest) =>
+    http<WireLabActiveVersions>("/api/lab/versions/rollback", {
+      method: "POST",
+      body: JSON.stringify({
+        reason: payload.reason,
+        slot: payload.slot,
+        target_version_id: payload.targetVersionId ?? null,
+      }),
+    }).then(fromWireLabActiveVersions),
+  evolutionStatus: () =>
+    http<WireLabEvolutionStatus>("/api/lab/evolution/status").then(fromWireLabEvolutionStatus),
+  pauseEvolution: (reason: string) =>
+    http<WireLabEvolutionStatus>("/api/lab/evolution/pause", {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }).then(fromWireLabEvolutionStatus),
+  resumeEvolution: (reason: string) =>
+    http<WireLabEvolutionStatus>("/api/lab/evolution/resume", {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }).then(fromWireLabEvolutionStatus),
 };
 
 export const auditApi = {

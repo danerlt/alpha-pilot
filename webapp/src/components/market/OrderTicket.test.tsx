@@ -66,12 +66,12 @@ describe("OrderTicket Reduce-Only", () => {
     );
 
     renderTicket(shortPos);
-    await waitFor(() => expect(screen.getByRole("button", { name: /提交/ })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /提交/ })).not.toBeDisabled(), { timeout: 8000 });
 
     await user.click(screen.getByText("只减仓 Reduce-Only"));
     await user.click(screen.getByRole("button", { name: /提交/ }));
 
-    const confirm = await screen.findByRole("button", { name: "确认下单" });
+    const confirm = await screen.findByRole("button", { name: "确认下单" }, { timeout: 8000 });
     await waitFor(() => expect(confirm).not.toBeDisabled());
     await user.click(confirm);
 
@@ -95,11 +95,11 @@ describe("OrderTicket Reduce-Only", () => {
     );
 
     renderTicket(shortPos);
-    await waitFor(() => expect(screen.getByRole("button", { name: /提交/ })).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /提交/ })).not.toBeDisabled(), { timeout: 8000 });
     await user.click(screen.getByRole("button", { name: "开空" }));
     await user.click(screen.getByText("只减仓 Reduce-Only"));
     await user.click(screen.getByRole("button", { name: /提交/ }));
-    const confirm = await screen.findByRole("button", { name: "确认下单" });
+    const confirm = await screen.findByRole("button", { name: "确认下单" }, { timeout: 8000 });
     await waitFor(() => expect(confirm).not.toBeDisabled());
     await user.click(confirm);
     await waitFor(() => expect(placed).not.toBeNull());

@@ -133,6 +133,18 @@ export const useLabCandidates = () =>
 export const useLabHistory = () =>
   useQuery({ queryKey: qk.labHistory, queryFn: labApi.history });
 
+export const useLabLearningRecords = () =>
+  useQuery({ queryKey: qk.labLearningRecords, queryFn: () => labApi.learningRecords({ limit: 50 }) });
+
+export const useLabVersions = () =>
+  useQuery({ queryKey: qk.labVersions, queryFn: () => labApi.versions() });
+
+export const useLabActiveVersions = () =>
+  useQuery({ queryKey: qk.labActiveVersions, queryFn: labApi.activeVersions });
+
+export const useLabEvolutionStatus = () =>
+  useQuery({ queryKey: qk.labEvolution, queryFn: labApi.evolutionStatus });
+
 export const useAuditLogs = () =>
   useQuery({ queryKey: qk.auditLogs, queryFn: auditApi.logs });
 
