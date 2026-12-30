@@ -41,6 +41,24 @@ from src.core.exchange.types import (
 
 logger = logging.getLogger(__name__)
 
+# 应用层用 CROSS；币安 USDT-M 合约 API 的全仓枚举是 CROSSED。
+_BINANCE_MARGIN_TYPE_MAP = {
+    "ISOLATED": "ISOLATED",
+    "CROSS": "CROSSED",
+    "CROSSED": "CROSSED",
+}
+
+
+def to_binance_margin_type(margin_mode: str) -> str:
+    """把调用方传入的保证金模式映射为币安合约 ``marginType``。
+
+    ``CROSS`` / ``CROSSED`` 都发给币安 ``CROSSED``；``ISOLATED`` 原样发送。
+    未知值仅做大写归一，保持原有透传行为。
+    """
+    key = str(margin_mode).strip().upper()
+    return _BINANCE_MARGIN_TYPE_MAP.get(key, key)
+
+
 # python-binance interval constants for the timeframes V0.1 uses.
 _TIMEFRAME_MAP = {
     "1m": Client.KLINE_INTERVAL_1MINUTE,
@@ -355,7 +373,7 @@ class BinanceAdapter(ExchangeAdapter):
     def set_margin_mode(self, symbol: str, margin_mode: str) -> None:
         self._limiter.acquire(1)
         try:
-            self._client.futures_change_margin_type(symbol=symbol, marginType=margin_mode)
+            self._client.futures_change_margin_type(symbol=symbol, marginType=to_binance_margin_type(margin_mode))
         except Exception as e:
             mapped = _map_binance_error(e)
             # -4046: No need to change margin type
