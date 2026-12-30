@@ -17,7 +17,7 @@
 | [变更日志.md](./变更日志.md) | 每次状态变化一行 | 只追加 |
 | [规则提议.md](./规则提议.md) | 涉及受保护规则的提议及用户决定 | 按编号登记 |
 
-当前各登记文件为空。是否用第一阶段已有退回评论补记教训，由队长决定，不是本目录启用的前提。
+教训记录、候选检查项和变更日志已有第一次整理的登记。试用记录和规则提议仍为空。是否用第一阶段已有退回评论补记教训，由队长决定，不是本目录启用的前提。本次整理已决定补记。
 
 ---
 
@@ -31,8 +31,8 @@
 
 | 类型 | 下一条编号 |
 |------|------------|
-| 教训 | L-0001 |
-| 候选 | C-0001 |
+| 教训 | L-0011 |
+| 候选 | C-0002 |
 | 提议 | P-0001 |
 
 ---
@@ -41,11 +41,24 @@
 
 ### 3.1 教训
 
-当前没有教训记录。
+| 编号 | 事件类型 | 所属 | 原始依据 |
+|------|----------|------|----------|
+| L-0001 | 方案审查退回 | 父 issue #4 | https://github.com/danerlt/alpha-pilot/issues/4#issuecomment-8185697054 |
+| L-0002 | 方案审查退回 | 父 issue #4（G-12 契约补充） | https://github.com/danerlt/alpha-pilot/issues/4#issuecomment-8187143568 |
+| L-0003 | 测试退回 | 父 issue #4 / 子 issue #5 | https://github.com/danerlt/alpha-pilot/issues/5#issuecomment-8187089952 |
+| L-0004 | 测试退回 | 父 issue #4 / 子 issue #5 | https://github.com/danerlt/alpha-pilot/issues/5#issuecomment-8187765566 |
+| L-0005 | 测试退回 | 父 issue #4 / 子 issue #6 | https://github.com/danerlt/alpha-pilot/issues/6#issuecomment-8186994212 |
+| L-0006 | PR 审查退回 | 父 issue #4 / 子 issue #6 | https://github.com/danerlt/alpha-pilot/issues/6#issuecomment-8187604670 |
+| L-0007 | 方案审查退回 | 父 issue #10 | https://github.com/danerlt/alpha-pilot/issues/10#issuecomment-8189435402 |
+| L-0008 | 测试退回 | 父 issue #10 / 子 issue #13 | https://github.com/danerlt/alpha-pilot/issues/13#issuecomment-8208062775 |
+| L-0009 | PR 审查退回 | 父 issue #10 / 子 issue #13 | https://github.com/danerlt/alpha-pilot/issues/13#issuecomment-8208343027 |
+| L-0010 | 测试退回 | 父 issue #10 / 子 issue #14 | https://github.com/danerlt/alpha-pilot/issues/14#issuecomment-8208078605 |
 
 ### 3.2 候选检查项
 
-当前没有候选检查项。
+| 编号 | 当前状态 | 适用角色 | 来源教训 |
+|------|----------|----------|----------|
+| C-0001 | 隔离中 | 前端 | L-0003、L-0010 |
 
 ### 3.3 规则提议
 
