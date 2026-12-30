@@ -17,9 +17,19 @@ import type {
   GuardVerdict,
   HardLimit,
   Kline,
+  HistoryStatus,
+  LabActiveVersions,
   LabCandidate,
+  LabCanaryScope,
+  LabEvolutionStatus,
   LabHistoryItem,
+  LabLearningRecord,
+  LabMetricGroup,
+  LabMetricPair,
+  LabParamChange,
+  LabSlot,
   LabStage,
+  LabVersion,
   LlmSettings,
   LlmTestResult,
   NotificationSettings,
@@ -98,8 +108,71 @@ export type WireOrder = S["OrderListItemRead"] & {
   leverage?: number | null;
   filled_quantity?: number | null;
 };
-export type WireLabCandidate = S["LabCandidateRead"];
+export type WireLabCandidate = S["LabCandidateRead"] & {
+  history_status?: string | null;
+  history_result?: Record<string, unknown> | null;
+  history_checked_at?: string | null;
+  base_version_id?: number | null;
+  applied_version_id?: number | null;
+  evidence_json?: Record<string, unknown> | null;
+  param_changes?: Array<{ key: string; before: unknown; after: unknown }> | null;
+  sample_scope?: Record<string, unknown> | null;
+  sample_count?: number | null;
+  generated_at?: string | null;
+};
 export type WireLabHistory = S["LabHistoryItemRead"];
+export interface WireLabLearningRecord {
+  id: number | string;
+  trade_id: number | string;
+  symbol: string;
+  asset_class: string | null;
+  market_type: string;
+  position_side: string;
+  trading_mode: string;
+  regime_at_open: string | null;
+  regime_at_close: string | null;
+  reasoning_text: string | null;
+  reasoning_missing: boolean;
+  pnl: number | null;
+  pnl_pct: number | null;
+  funding_fee_pnl: number | null;
+  pnl_includes_funding: boolean;
+  exit_reason: string | null;
+  parameter_version_id: number | null;
+  decision_id: number | string | null;
+  opened_at: string | null;
+  closed_at: string | null;
+}
+export interface WireLabVersion {
+  version_id: number;
+  trading_mode: string;
+  slot: string;
+  change_type: string;
+  changes: Array<{ key: string; before: unknown; after: unknown }>;
+  previous_version_id: number | null;
+  applied_at: string | null;
+  rolled_back_at: string | null;
+  trigger_source: string | null;
+  approved_by: string | null;
+  candidate_id: number | null;
+  canary_scope: { symbols?: string[] } | null;
+  is_current_live: boolean;
+  is_current_canary: boolean;
+}
+export interface WireLabActiveVersions {
+  trading_mode: string;
+  live: WireLabVersion | null;
+  canary: WireLabVersion | null;
+}
+export interface WireLabEvolutionStatus {
+  state: string;
+  paused_at: string | null;
+  paused_by: string | null;
+  pause_reason: string | null;
+  last_cycle_at: string | null;
+  last_cycle_result: string | null;
+  trading_mode: string;
+}
 export type WireCatchup = S["CatchupOut"];
 export type WireRiskLimits = S["RiskLimitsOut"] & {
   max_leverage_crypto?: number | null;
@@ -653,12 +726,24 @@ interface LabSideMetrics {
   win_rate?: number | null;
 }
 
-const LAB_STAGES: LabStage[] = ["queued", "shadow", "canary", "live", "retired"];
+const LAB_STAGES: LabStage[] = ["QUEUED", "SHADOW", "CANARY", "LIVE", "RETIRED", "ROLLED_BACK"];
+const HISTORY_STATUSES: HistoryStatus[] = ["pending", "running", "passed", "failed"];
 
-export function fromWireLabCandidate(w: WireLabCandidate): LabCandidate {
-  const m = (w.metrics ?? {}) as { shadow?: LabSideMetrics; live?: LabSideMetrics };
-  const s = m.shadow ?? {};
-  const l = m.live ?? {};
+function asLabStage(v: string | null | undefined): LabStage {
+  const upper = (v ?? "").toUpperCase() as LabStage;
+  return LAB_STAGES.includes(upper) ? upper : "QUEUED";
+}
+
+function asHistoryStatus(v: string | null | undefined): HistoryStatus | null {
+  if (!v) return null;
+  return HISTORY_STATUSES.includes(v as HistoryStatus) ? (v as HistoryStatus) : null;
+}
+
+function asLabSlot(v: string | null | undefined): LabSlot {
+  return v === "canary" ? "canary" : "live";
+}
+
+function metricPairs(shadow: LabSideMetrics, live: LabSideMetrics): LabMetricPair[] {
   const pct = (v: number | null | undefined) =>
     v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
   const wr = (v: number | null | undefined) =>
@@ -668,35 +753,175 @@ export function fromWireLabCandidate(w: WireLabCandidate): LabCandidate {
     b: number | null | undefined,
   ): "shadow" | "live" | "tie" =>
     a == null || b == null ? "tie" : a > b ? "shadow" : a < b ? "live" : "tie";
+  return [
+    { k: "决策数(影)/交易数(线)", shadow: shadow.decisions ?? 0, live: live.trades ?? 0, better: "tie" },
+    { k: "净收益", shadow: pct(shadow.simulated_pnl_pct), live: pct(live.net_pnl_pct), better: better(shadow.simulated_pnl_pct, live.net_pnl_pct) },
+    { k: "胜率", shadow: wr(shadow.win_rate), live: wr(live.win_rate), better: better(shadow.win_rate, live.win_rate) },
+  ];
+}
+
+function asSideMetrics(v: unknown): LabSideMetrics {
+  return v && typeof v === "object" ? (v as LabSideMetrics) : {};
+}
+
+function parseMetricGroups(metrics: Record<string, unknown>): LabMetricGroup[] {
+  const rawGroups = metrics.groups;
+  const rows: unknown[] = Array.isArray(rawGroups)
+    ? rawGroups
+    : rawGroups && typeof rawGroups === "object"
+      ? Object.values(rawGroups as Record<string, unknown>)
+      : [];
+  return rows.flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const g = row as Record<string, unknown>;
+    const marketType = asMarketType(typeof g.market_type === "string" ? g.market_type : null);
+    return [{
+      assetClass: asAssetClass(typeof g.asset_class === "string" ? g.asset_class : null),
+      marketType,
+      positionSide: asPositionSide(typeof g.position_side === "string" ? g.position_side : null),
+      metrics: metricPairs(asSideMetrics(g.shadow), asSideMetrics(g.live)),
+    }];
+  });
+}
+
+function parseParamChanges(raw: unknown): LabParamChange[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as { key?: unknown; before?: unknown; after?: unknown };
+    if (typeof row.key !== "string") return [];
+    return [{ key: row.key, before: row.before, after: row.after }];
+  });
+}
+
+export function fromWireLabCandidate(w: WireLabCandidate): LabCandidate {
+  const metrics = (w.metrics ?? {}) as Record<string, unknown>;
+  const summary = (metrics.summary && typeof metrics.summary === "object"
+    ? metrics.summary
+    : metrics) as { shadow?: LabSideMetrics; live?: LabSideMetrics };
   const progress = w.shadow_progress ?? 0;
   const target = w.shadow_days_target ?? 14;
   return {
     id: String(w.id),
     title: w.name,
-    source: w.source === "manual" ? "manual" : "ai",
-    stage: LAB_STAGES.includes(w.stage as LabStage)
-      ? (w.stage as LabStage)
-      : "queued",
+    description: w.description ?? null,
+    source: w.source,
+    stage: asLabStage(w.stage),
+    params: (w.params ?? {}) as Record<string, unknown>,
     shadowProgressPct: Math.round(progress * 100),
     shadowDays: Math.round(progress * target),
-    metrics: [
-      { k: "决策数(影)/交易数(线)", shadow: s.decisions ?? 0, live: l.trades ?? 0, better: "tie" },
-      { k: "净收益", shadow: pct(s.simulated_pnl_pct), live: pct(l.net_pnl_pct), better: better(s.simulated_pnl_pct, l.net_pnl_pct) },
-      { k: "胜率", shadow: wr(s.win_rate), live: wr(l.win_rate), better: better(s.win_rate, l.win_rate) },
-    ],
+    metrics: metricPairs(summary.shadow ?? {}, summary.live ?? {}),
+    metricGroups: parseMetricGroups(metrics),
     createdAt: (w.created_at ?? "").slice(0, 10),
     promotable: w.promote_eligible,
     blockReason: w.promote_blocked_reason ?? undefined,
+    rollbackReason: w.rollback_reason ?? null,
+    historyStatus: asHistoryStatus(w.history_status),
+    historyResult: w.history_result ?? null,
+    historyCheckedAt: w.history_checked_at ?? null,
+    baseVersionId: w.base_version_id ?? null,
+    appliedVersionId: w.applied_version_id ?? null,
+    evidenceJson: w.evidence_json ?? null,
+    paramChanges: parseParamChanges(w.param_changes),
+    sampleScope: w.sample_scope ?? null,
+    sampleCount: w.sample_count ?? null,
+    generatedAt: w.generated_at ?? null,
   };
 }
 
 export function fromWireLabHistory(w: WireLabHistory): LabHistoryItem {
   const a = (w.action ?? "").toLowerCase();
+  const kind: LabHistoryItem["kind"] = a.includes("promote")
+    ? "promote"
+    : a.includes("rollback")
+      ? "rollback"
+      : a.includes("pause")
+        ? "pause"
+        : a.includes("resume")
+          ? "resume"
+          : a.includes("history")
+            ? "history"
+            : a.includes("version")
+              ? "version"
+              : a.includes("degrade")
+                ? "degrade"
+                : "retire";
   return {
     ts: (w.at ?? "").slice(0, 10),
-    kind: a.includes("promote") ? "promote" : a.includes("rollback") ? "rollback" : "retire",
+    kind,
     title: w.candidate_name ?? `候选 #${w.candidate_id}`,
     note: [w.reason, w.operator].filter(Boolean).join(" · ") || undefined,
+  };
+}
+
+export function fromWireLabLearningRecord(w: WireLabLearningRecord): LabLearningRecord {
+  const marketType = asMarketType(w.market_type);
+  const futures = marketType !== "SPOT";
+  return {
+    id: String(w.id),
+    tradeId: String(w.trade_id),
+    symbol: w.symbol,
+    assetClass: asAssetClass(w.asset_class),
+    marketType,
+    positionSide: asPositionSide(w.position_side),
+    tradingMode: w.trading_mode,
+    regimeAtOpen: w.regime_at_open,
+    regimeAtClose: w.regime_at_close,
+    reasoningText: w.reasoning_missing ? null : w.reasoning_text,
+    reasoningMissing: Boolean(w.reasoning_missing),
+    pnl: w.pnl,
+    pnlPct: w.pnl_pct,
+    fundingFeePnl: futures ? w.funding_fee_pnl : null,
+    pnlIncludesFunding: futures ? Boolean(w.pnl_includes_funding) : false,
+    exitReason: w.exit_reason,
+    parameterVersionId: w.parameter_version_id,
+    decisionId: w.decision_id == null ? null : String(w.decision_id),
+    openedAt: w.opened_at,
+    closedAt: w.closed_at,
+  };
+}
+
+function asCanaryScope(raw: { symbols?: string[] } | null | undefined): LabCanaryScope | null {
+  if (!raw || !Array.isArray(raw.symbols)) return null;
+  return { symbols: raw.symbols.filter((s) => typeof s === "string") };
+}
+
+export function fromWireLabVersion(w: WireLabVersion): LabVersion {
+  return {
+    versionId: w.version_id,
+    tradingMode: w.trading_mode,
+    slot: asLabSlot(w.slot),
+    changeType: w.change_type,
+    changes: parseParamChanges(w.changes),
+    previousVersionId: w.previous_version_id,
+    appliedAt: w.applied_at,
+    rolledBackAt: w.rolled_back_at,
+    triggerSource: w.trigger_source,
+    approvedBy: w.approved_by,
+    candidateId: w.candidate_id,
+    canaryScope: asCanaryScope(w.canary_scope),
+    isCurrentLive: Boolean(w.is_current_live),
+    isCurrentCanary: Boolean(w.is_current_canary),
+  };
+}
+
+export function fromWireLabActiveVersions(w: WireLabActiveVersions): LabActiveVersions {
+  return {
+    tradingMode: w.trading_mode,
+    live: w.live ? fromWireLabVersion(w.live) : null,
+    canary: w.canary ? fromWireLabVersion(w.canary) : null,
+  };
+}
+
+export function fromWireLabEvolutionStatus(w: WireLabEvolutionStatus): LabEvolutionStatus {
+  return {
+    state: w.state === "paused" ? "paused" : "running",
+    pausedAt: w.paused_at,
+    pausedBy: w.paused_by,
+    pauseReason: w.pause_reason,
+    lastCycleAt: w.last_cycle_at,
+    lastCycleResult: w.last_cycle_result,
+    tradingMode: w.trading_mode,
   };
 }
 

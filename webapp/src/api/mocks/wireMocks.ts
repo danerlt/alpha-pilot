@@ -9,7 +9,10 @@ import type {
   EventItem,
   Kline,
   LabCandidate,
+  LabEvolutionStatus,
   LabHistoryItem,
+  LabLearningRecord,
+  LabVersion,
   MarketSymbol,
   MonthlyPnl,
   Order,
@@ -314,41 +317,125 @@ function parsePct(v: string | number): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-export function toWireLabCandidate(c: LabCandidate) {
-  const get = (k: string) => c.metrics.find((m) => m.k.includes(k));
+function sideFromPairs(metrics: LabCandidate["metrics"], side: "shadow" | "live") {
+  const get = (k: string) => metrics.find((m) => m.k.includes(k));
   const trades = get("交易数");
   const pnl = get("净收益");
   const wr = get("胜率");
   const wrNum = (v: string | number | undefined) => {
     const n = v == null ? null : parsePct(v);
-    return n == null ? null : n / 100;
+    return n == null ? null : n > 1 ? n / 100 : n;
   };
+  if (side === "shadow") {
+    return {
+      decisions: typeof trades?.shadow === "number" ? trades.shadow : 0,
+      simulated_pnl_pct: pnl ? parsePct(pnl.shadow) : null,
+      win_rate: wrNum(wr?.shadow),
+    };
+  }
+  return {
+    trades: typeof trades?.live === "number" ? trades.live : 0,
+    net_pnl_pct: pnl ? parsePct(pnl.live) : null,
+    win_rate: wrNum(wr?.live),
+  };
+}
+
+export function toWireLabCandidate(c: LabCandidate) {
   return {
     id: Number(c.id.replace(/\D/g, "")) || 1,
     name: c.title,
-    description: null,
+    description: c.description,
     source: c.source,
     stage: c.stage,
-    params: {},
+    params: c.params,
     shadow_progress: c.shadowProgressPct / 100,
     shadow_days_target: 14,
-    shadow_started_at: c.stage === "queued" ? null : isoToday("09:00:00"),
+    shadow_started_at: c.stage === "QUEUED" ? null : isoToday("09:00:00"),
     promote_eligible: c.promotable,
     promote_blocked_reason: c.blockReason ?? null,
     metrics: {
-      shadow: {
-        decisions: typeof trades?.shadow === "number" ? trades.shadow : 0,
-        simulated_pnl_pct: pnl ? parsePct(pnl.shadow) : null,
-        win_rate: wrNum(wr?.shadow),
+      summary: {
+        shadow: sideFromPairs(c.metrics, "shadow"),
+        live: sideFromPairs(c.metrics, "live"),
       },
-      live: {
-        trades: typeof trades?.live === "number" ? trades.live : 0,
-        net_pnl_pct: pnl ? parsePct(pnl.live) : null,
-        win_rate: wrNum(wr?.live),
-      },
+      groups: c.metricGroups.map((g) => ({
+        asset_class: g.assetClass,
+        market_type: g.marketType,
+        position_side: g.positionSide,
+        shadow: sideFromPairs(g.metrics, "shadow"),
+        live: sideFromPairs(g.metrics, "live"),
+      })),
+      shadow: sideFromPairs(c.metrics, "shadow"),
+      live: sideFromPairs(c.metrics, "live"),
     },
-    rollback_reason: null,
+    rollback_reason: c.rollbackReason,
     created_at: `${c.createdAt}T09:00:00Z`,
+    history_status: c.historyStatus,
+    history_result: c.historyResult,
+    history_checked_at: c.historyCheckedAt,
+    base_version_id: c.baseVersionId,
+    applied_version_id: c.appliedVersionId,
+    evidence_json: c.evidenceJson,
+    param_changes: c.paramChanges,
+    sample_scope: c.sampleScope,
+    sample_count: c.sampleCount,
+    generated_at: c.generatedAt,
+  };
+}
+
+export function toWireLabLearningRecord(r: LabLearningRecord) {
+  return {
+    id: Number(r.id.replace(/\D/g, "")) || 1,
+    trade_id: r.tradeId,
+    symbol: r.symbol,
+    asset_class: r.assetClass,
+    market_type: r.marketType,
+    position_side: r.positionSide,
+    trading_mode: r.tradingMode,
+    regime_at_open: r.regimeAtOpen,
+    regime_at_close: r.regimeAtClose,
+    reasoning_text: r.reasoningText,
+    reasoning_missing: r.reasoningMissing,
+    pnl: r.pnl,
+    pnl_pct: r.pnlPct,
+    funding_fee_pnl: r.fundingFeePnl,
+    pnl_includes_funding: r.pnlIncludesFunding,
+    exit_reason: r.exitReason,
+    parameter_version_id: r.parameterVersionId,
+    decision_id: r.decisionId,
+    opened_at: r.openedAt,
+    closed_at: r.closedAt,
+  };
+}
+
+export function toWireLabVersion(v: LabVersion) {
+  return {
+    version_id: v.versionId,
+    trading_mode: v.tradingMode,
+    slot: v.slot,
+    change_type: v.changeType,
+    changes: v.changes,
+    previous_version_id: v.previousVersionId,
+    applied_at: v.appliedAt,
+    rolled_back_at: v.rolledBackAt,
+    trigger_source: v.triggerSource,
+    approved_by: v.approvedBy,
+    candidate_id: v.candidateId,
+    canary_scope: v.canaryScope,
+    is_current_live: v.isCurrentLive,
+    is_current_canary: v.isCurrentCanary,
+  };
+}
+
+export function toWireLabEvolution(s: LabEvolutionStatus) {
+  return {
+    state: s.state,
+    paused_at: s.pausedAt,
+    paused_by: s.pausedBy,
+    pause_reason: s.pauseReason,
+    last_cycle_at: s.lastCycleAt,
+    last_cycle_result: s.lastCycleResult,
+    trading_mode: s.tradingMode,
   };
 }
 
