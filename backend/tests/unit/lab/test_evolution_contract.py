@@ -1,0 +1,182 @@
+"""Issue #10/#13 contract v1: whitelist, canary scope, rollback slot, overlay."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from src.common.exception.errors import ServiceException
+from src.models import Base
+from src.models.lab_candidate import LabCandidate
+from src.models.trade import Trade
+from src.services.lab.decision_overlay import resolve_overlay
+from src.services.lab.lab_service import LabService
+from src.services.lab.learning_recorder import LearningRecorder
+from src.services.lab.parameter_version_service import ParameterVersionService
+from src.services.lab.shadow_runner import simulate_pnl_pct, transform_proposal
+from src.services.lab.whitelist import validate_candidate_params
+
+
+@pytest.fixture
+def session():
+    engine = create_engine(os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:"))
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        now = datetime.now(tz=timezone.utc)
+        for i in range(30):
+            s.add(Trade(
+                account_id=1, trading_mode="testnet", position_id=i + 1,
+                symbol="BTCUSDT", side="LONG", quantity=0.01,
+                entry_price=100.0, exit_price=101.0, pnl=1.0, pnl_pct=0.01,
+                exit_reason="take_profit", opened_at=now - timedelta(hours=2),
+                closed_at=now - timedelta(days=20, minutes=i), holding_seconds=7200,
+                market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+            ))
+        s.commit()
+        yield s
+
+
+def test_whitelist_rejects_hard_risk_and_min_confidence_and_preference():
+    with pytest.raises(ServiceException) as ei:
+        validate_candidate_params({"max_daily_loss_pct": 0.5})
+    assert ei.value.details["reason_code"] == "params_not_whitelisted"
+    with pytest.raises(ServiceException):
+        validate_candidate_params({"min_confidence": 0.7})
+    with pytest.raises(ServiceException):
+        validate_candidate_params({"币种偏好": {"BTCUSDT": 1}})
+    with pytest.raises(ServiceException) as sl:
+        validate_candidate_params({"sl_mult": 0})
+    assert sl.value.details["reason_code"] == "stop_loss_required"
+    assert validate_candidate_params({"sl_mult": 0.8, "size_scale": 0.9})["sl_mult"] == 0.8
+
+
+def test_start_requires_history_passed(session):
+    svc = LabService(session)
+    row = svc.submit(
+        name="need-history", description=None, params={"size_scale": 0.9},
+        trading_mode="testnet", user_id=1,
+    )
+    row.history_status = "failed"
+    session.commit()
+    with pytest.raises(ServiceException) as ei:
+        svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
+    assert ei.value.details["reason_code"] == "history_validation_required"
+
+
+def test_canary_scope_required_and_does_not_replace_live(session):
+    svc = LabService(session)
+    row = svc.submit(
+        name="canary-scope", description=None, params={"sl_mult": 0.8},
+        trading_mode="testnet", user_id=1,
+    )
+    row = svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
+    row.shadow_started_at = datetime.now(tz=timezone.utc) - timedelta(days=15)
+    from src.models.shadow import ShadowDecision, ShadowEvaluation
+    for _ in range(10):
+        sd = ShadowDecision(
+            shadow_run_id=row.shadow_run_id, real_decision_id=None,
+            proposal_json={"symbol": "BTCUSDT", "action": "OPEN_LONG", "entry_price": 100.0},
+        )
+        session.add(sd)
+        session.flush()
+        session.add(ShadowEvaluation(
+            shadow_decision_id=sd.id, shadow_pnl_sim=0.02,
+            evaluated_at=datetime.now(tz=timezone.utc),
+        ))
+    session.commit()
+    with pytest.raises(ServiceException) as ei:
+        svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet")
+    assert ei.value.details["reason_code"] == "canary_scope_required"
+    with pytest.raises(ServiceException):
+        svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet", canary_scope={"symbols": []})
+
+    live_before = ParameterVersionService(session).current_live("testnet")
+    row = svc.promote(
+        candidate_id=row.id, user_id=9, trading_mode="testnet",
+        canary_scope={"symbols": ["BTCUSDT"]},
+    )
+    assert row.stage == "CANARY"
+    versions = ParameterVersionService(session)
+    assert versions.current_live("testnet") is live_before
+    canary = versions.current_canary("testnet")
+    assert canary is not None
+    overlay_in = resolve_overlay(session, trading_mode="testnet", symbol="BTCUSDT")
+    overlay_out = resolve_overlay(session, trading_mode="testnet", symbol="ETHUSDT")
+    assert overlay_in["slot"] == "canary"
+    assert overlay_in["params"]["size_scale"] <= 0.2
+    assert overlay_out["slot"] in {"live", "default"}
+    # 同一标的现货/永续都按 symbol 进入灰度
+    overlay_perp = resolve_overlay(session, trading_mode="testnet", symbol="BTCUSDT")
+    assert overlay_perp["slot"] == "canary"
+
+
+def test_rollback_slot_required_and_independent_slots(session):
+    svc = LabService(session)
+    with pytest.raises(ServiceException) as ei:
+        svc.rollback_version(
+            trading_mode="testnet", slot=None, target_version_id=None,
+            reason="manual", user_id=9,
+        )
+    assert ei.value.code == "400002"
+    assert ei.value.details["reason_code"] == "rollback_slot_required"
+
+
+def test_learning_record_idempotent_and_missing_reasoning(session):
+    trade = session.query(Trade).order_by(Trade.id.asc()).first()
+    rec = LearningRecorder(session)
+    first = rec.record_closed_trade(trade)
+    second = rec.record_closed_trade(trade)
+    session.commit()
+    assert first.id == second.id
+    payload = rec.to_read(first)
+    assert payload["reasoning_missing"] is True
+    assert payload["reasoning_text"] is None
+    assert payload["pnl_includes_funding"] is False
+    assert payload["funding_fee_pnl"] is None
+
+
+def test_short_shadow_pnl_and_stop_direction():
+    base = {
+        "action": "OPEN_SHORT", "entry_price": 100.0, "stop_loss": 110.0,
+        "take_profit": 90.0, "position_size_pct": 0.1, "market_type": "USDM_PERP",
+    }
+    out = transform_proposal(base, {"sl_mult": 0.5, "tp_mult": 2.0})
+    assert out["stop_loss"] == 105.0
+    assert out["take_profit"] == 80.0
+    assert simulate_pnl_pct(out, 106.0) == pytest.approx(-0.005)
+    spot = transform_proposal({**base, "market_type": "SPOT"}, {"sl_mult": 1.0})
+    assert spot["action"] == "HOLD"
+
+
+def test_terminate_applied_candidate_conflict(session):
+    svc = LabService(session)
+    row = svc.submit(
+        name="in-use", description=None, params={"sl_mult": 0.8},
+        trading_mode="testnet", user_id=1,
+    )
+    row = svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
+    row.shadow_started_at = datetime.now(tz=timezone.utc) - timedelta(days=15)
+    from src.models.shadow import ShadowDecision, ShadowEvaluation
+    for _ in range(10):
+        sd = ShadowDecision(
+            shadow_run_id=row.shadow_run_id, real_decision_id=None,
+            proposal_json={"symbol": "BTCUSDT", "action": "OPEN_LONG", "entry_price": 100.0},
+        )
+        session.add(sd)
+        session.flush()
+        session.add(ShadowEvaluation(
+            shadow_decision_id=sd.id, shadow_pnl_sim=0.02,
+            evaluated_at=datetime.now(tz=timezone.utc),
+        ))
+    session.commit()
+    row = svc.promote(
+        candidate_id=row.id, user_id=9, trading_mode="testnet",
+        canary_scope={"symbols": ["BTCUSDT"]},
+    )
+    with pytest.raises(ServiceException) as ei:
+        svc.terminate(candidate_id=row.id, user_id=1, trading_mode="testnet", reason="stop")
+    assert ei.value.details["reason_code"] == "candidate_in_use"
+    assert session.get(LabCandidate, row.id).stage == "CANARY"

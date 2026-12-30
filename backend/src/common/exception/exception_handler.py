@@ -24,16 +24,16 @@ def register_exception_handlers(app: "FastAPI") -> None:
     @app.exception_handler(AppBaseException)
     async def app_exc_handler(request, exc: AppBaseException) -> JSONResponse:  # noqa: D401
         """业务异常：仅做 JSON 转换；日志由 AppBaseException._auto_log 在抛出点已记。"""
-        return JSONResponse(
-            status_code=200,
-            content={
-                "success": False,
-                "code": exc.code,
-                "message": exc.message,
-                "data": None,
-                "request_id": current_request_id(),
-            },
-        )
+        payload = {
+            "success": False,
+            "code": exc.code,
+            "message": exc.message,
+            "data": None,
+            "request_id": current_request_id(),
+        }
+        if getattr(exc, "details", None):
+            payload["details"] = exc.details
+        return JSONResponse(status_code=200, content=payload)
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request, exc: RequestValidationError) -> JSONResponse:

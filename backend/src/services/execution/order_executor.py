@@ -575,6 +575,7 @@ class OrderExecutor:
                 liquidation_price=liq,
                 position_side=position_side,
                 mark_price=fill_price if is_futures(market_type) else None,
+                parameter_version_id=self._current_parameter_version_id(trading_mode, order_row.symbol),
             )
             self._session.add(existing)
             self._session.flush()
@@ -662,9 +663,14 @@ class OrderExecutor:
             asset_class=position.asset_class,
             position_side=side_label,
             leverage=position.leverage,
+            parameter_version_id=position.parameter_version_id,
         )
         self._session.add(trade)
         self._session.flush()
+        if fully_closed:
+            from src.services.lab.learning_recorder import LearningRecorder
+
+            LearningRecorder(self._session).record_closed_trade(trade)
 
         if fully_closed:
             self._publish_outbox(
@@ -684,6 +690,12 @@ class OrderExecutor:
             ),
         )
         return trade
+
+    def _current_parameter_version_id(self, trading_mode: str, symbol: str) -> int | None:
+        from src.services.lab.decision_overlay import resolve_overlay
+
+        overlay = resolve_overlay(self._session, trading_mode=trading_mode, symbol=symbol)
+        return overlay.get("version_id")
 
     def _publish_outbox(
         self, *, aggregate_id, account_id, trading_mode, trace_id,

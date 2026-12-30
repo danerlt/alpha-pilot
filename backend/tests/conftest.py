@@ -117,6 +117,27 @@ def pg_container_url(_set_test_database_url) -> str:
 
 
 @pytest.fixture(autouse=True)
+def _restore_runtime_settings_singleton():
+    """runtime_config 单测会把 DB 覆盖写回 get_settings() 单例且不还原。
+
+    后续 API 测试按 TRADING_MODE 过滤数据，单例若停在 mainnet 会让整组接口读空。
+    """
+    yield
+    try:
+        from src.common.enums import TradingMode
+        from src.configs.app_configs import get_settings
+
+        settings = get_settings()
+        settings.TRADING_MODE = TradingMode.TESTNET
+        settings.MAX_POSITION_SIZE_PCT = 0.20
+        settings.MAX_DAILY_LOSS_PCT = 0.03
+        settings.MAX_CONSECUTIVE_LOSSES = 3
+        settings.MAX_SINGLE_RISK_PCT = 0.01
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
 def _truncate_all_pg_tables_after_each_test(_set_test_database_url):
     """每个测试结束后 TRUNCATE 所有表（保留 schema）。
 

@@ -35,3 +35,4 @@ class Trade(Base):
     position_side: Mapped[str] = mapped_column(String(10), nullable=False, default="LONG", server_default="LONG")
     leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
     funding_pnl: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    parameter_version_id: Mapped[int | None] = mapped_column(BigInteger)

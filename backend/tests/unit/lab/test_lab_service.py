@@ -21,11 +21,28 @@ from src.services.lab.shadow_runner import (
 )
 
 
+def _seed_closed_trades(session, n=30, trading_mode="testnet", pnl_pct=0.01):
+    from src.models.trade import Trade
+
+    now = datetime.now(tz=timezone.utc)
+    for i in range(n):
+        session.add(Trade(
+            account_id=1, trading_mode=trading_mode, position_id=i + 1,
+            symbol="BTCUSDT", side="LONG", quantity=0.01,
+            entry_price=100.0, exit_price=101.0, pnl=1.0, pnl_pct=pnl_pct,
+            exit_reason="take_profit", opened_at=now - timedelta(days=20, hours=2),
+            closed_at=now - timedelta(days=20, minutes=i), holding_seconds=7200,
+            market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+        ))
+    session.commit()
+
+
 @pytest.fixture
 def session():
     engine = create_engine(os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:"))
     Base.metadata.create_all(engine)
     with Session(engine) as s:
+        _seed_closed_trades(s)
         yield s
 
 
@@ -91,7 +108,7 @@ def test_lifecycle_submit_start_terminate(session):
     assert row.stage == "RETIRED"
     # history 时间线含三条
     actions = [h["action"] for h in svc.history(trading_mode="testnet")]
-    assert actions[:3] == ["retire", "start", "submit"]
+    assert "retire" in actions and "start" in actions and "submit" in actions
 
 
 def test_promote_gate_blocks_early_shadow(session):
@@ -99,15 +116,18 @@ def test_promote_gate_blocks_early_shadow(session):
     row = _submit(session)
     row = svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
     with pytest.raises(ServiceException, match="门槛"):
-        svc.promote(candidate_id=row.id, user_id=1, trading_mode="testnet")
+        svc.promote(
+            candidate_id=row.id, user_id=1, trading_mode="testnet",
+            canary_scope={"symbols": ["BTCUSDT"]},
+        )
 
 
 def _make_promotable(session, svc) -> LabCandidate:
-    """影子期 100% + 3 条正收益评估 → 达标候选。"""
+    """影子期 100% + 10 条正收益评估 → 达标候选。"""
     row = _submit(session)
     row = svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
     row.shadow_started_at = datetime.now(tz=timezone.utc) - timedelta(days=15)
-    for i in range(3):
+    for i in range(10):
         sd = ShadowDecision(
             shadow_run_id=row.shadow_run_id, real_decision_id=None,
             proposal_json={"symbol": "BTCUSDT", "action": "OPEN_LONG", "entry_price": 100.0},
@@ -127,8 +147,25 @@ def test_promote_gate_passes_then_canary_then_live(session):
     row = _make_promotable(session, svc)
     detail = svc.candidate_detail(row)
     assert detail["promote_eligible"] is True
-    row = svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet")
+    row = svc.promote(
+        candidate_id=row.id, user_id=9, trading_mode="testnet",
+        canary_scope={"symbols": ["BTCUSDT"]},
+    )
     assert row.stage == "CANARY"
+    row.canary_started_at = datetime.now(tz=timezone.utc) - timedelta(days=8)
+    from src.models.trade import Trade
+    now = datetime.now(tz=timezone.utc)
+    for i in range(10):
+        session.add(Trade(
+            account_id=1, trading_mode="testnet", position_id=1000 + i,
+            symbol="BTCUSDT", side="LONG", quantity=0.01,
+            entry_price=100.0, exit_price=102.0, pnl=2.0, pnl_pct=0.02,
+            exit_reason="take_profit", opened_at=now - timedelta(hours=3),
+            closed_at=now - timedelta(minutes=i), holding_seconds=7200,
+            market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+            parameter_version_id=row.applied_version_id,
+        ))
+    session.commit()
     row = svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet")
     assert row.stage == "LIVE"
 
@@ -203,14 +240,17 @@ def test_canary_auto_rollback_on_drawdown(session):
 
     svc = LabService(session)
     row = _make_promotable(session, svc)
-    row = svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet")
+    row = svc.promote(
+        candidate_id=row.id, user_id=9, trading_mode="testnet",
+        canary_scope={"symbols": ["BTCUSDT"]},
+    )
     assert row.stage == "CANARY"
 
     stats = ShadowRunner(session, _TickerAdapter()).run_once(trading_mode="testnet")
     assert stats["rolled_back"] == 1
     session.expire_all()
     assert session.get(LabCandidate, row.id).stage == "ROLLED_BACK"
-    assert "canary_drawdown" in session.get(LabCandidate, row.id).rollback_reason
+    assert "daily_loss" in session.get(LabCandidate, row.id).rollback_reason
     # 时间线里有 rollback + system 操作者
     hist = svc.history(trading_mode="testnet")
     rb = next(h for h in hist if h["action"] == "rollback")

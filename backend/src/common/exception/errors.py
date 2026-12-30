@@ -28,10 +28,12 @@ class AppBaseException(Exception):
         self,
         error_code: ErrorCode = ErrorCode.SYS_ERROR,
         message: str = "",
+        details: dict | None = None,
     ) -> None:
         self.error_code = error_code
         self.code = error_code.code
         self.message = message or error_code.msg
+        self.details = details
         super().__init__(self.message)
         if self.auto_log:
             self._auto_log()
@@ -84,8 +86,10 @@ class AppBaseException(Exception):
 
 # ── 框架级异常 ──────────────────────────────────────────────────────────
 class ServiceException(AppBaseException):
-    def __init__(self, message: str = "", error_code: ErrorCode = ErrorCode.SERVICE_ERROR) -> None:
-        super().__init__(error_code=error_code, message=message)
+    def __init__(
+        self, message: str = "", error_code: ErrorCode = ErrorCode.SERVICE_ERROR, details: dict | None = None,
+    ) -> None:
+        super().__init__(error_code=error_code, message=message, details=details)
 
 
 class DBException(AppBaseException):

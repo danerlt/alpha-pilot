@@ -43,7 +43,27 @@ def _cleanup():
     app.dependency_overrides.clear()
 
 
+def _seed_history(engine):
+    from datetime import datetime, timedelta, timezone
+
+    from src.models.trade import Trade
+
+    now = datetime.now(tz=timezone.utc)
+    with Session(engine) as s:
+        for i in range(30):
+            s.add(Trade(
+                account_id=1, trading_mode="testnet", position_id=i + 1,
+                symbol="BTCUSDT", side="LONG", quantity=0.01,
+                entry_price=100.0, exit_price=101.0, pnl=1.0, pnl_pct=0.01,
+                exit_reason="take_profit", opened_at=now - timedelta(hours=2),
+                closed_at=now - timedelta(days=20, minutes=i), holding_seconds=7200,
+                market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+            ))
+        s.commit()
+
+
 def test_lab_full_flow_via_api(engine):
+    _seed_history(engine)
     trader = _client(engine, "trader")
     r = trader.post("/api/lab/candidates", json={
         "name": "SL 收紧", "description": "0.8x", "params": {"sl_mult": 0.8},
@@ -51,6 +71,7 @@ def test_lab_full_flow_via_api(engine):
     assert r.json()["success"] is True
     cand = r.json()["data"]
     assert cand["stage"] == "QUEUED"
+    assert cand["history_status"] == "passed"
     assert cand["promote_eligible"] is False
 
     r = trader.post(f"/api/lab/candidates/{cand['id']}/start")
@@ -62,7 +83,10 @@ def test_lab_full_flow_via_api(engine):
 
     # admin promote 但门槛未达 → 业务错 (非权限)
     admin = _client(engine, "admin")
-    r = admin.post(f"/api/lab/candidates/{cand['id']}/promote")
+    r = admin.post(
+        f"/api/lab/candidates/{cand['id']}/promote",
+        json={"canary_scope": {"symbols": ["BTCUSDT"]}},
+    )
     assert r.json()["success"] is False
     assert r.json()["code"] != "400004"
     assert "门槛" in r.json()["message"]
