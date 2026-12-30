@@ -3,9 +3,11 @@ import {
   CANARY_SCOPE_COPY,
   ROLLBACK_CONFIRM_COPY,
   canStartShadow,
+  isTerminalLabStage,
   labSourceLabel,
   parseSymbolList,
   showContractFields,
+  versionCurrencyLabel,
 } from "./labDisplay";
 
 describe("策略实验室展示规则", () => {
@@ -40,5 +42,18 @@ describe("策略实验室展示规则", () => {
   it("解析灰度标的名单", () => {
     expect(parseSymbolList("btcusdt, ethusdt")).toEqual(["BTCUSDT", "ETHUSDT"]);
     expect(parseSymbolList("  ")).toEqual([]);
+  });
+
+  it("版本标签区分当前版本和历史版本", () => {
+    expect(versionCurrencyLabel({ slot: "live", isCurrentLive: true, isCurrentCanary: false })).toBe("当前上线版本");
+    expect(versionCurrencyLabel({ slot: "canary", isCurrentLive: false, isCurrentCanary: true })).toBe("当前灰度版本");
+    expect(versionCurrencyLabel({ slot: "live", isCurrentLive: false, isCurrentCanary: false })).toBe("历史上线版本");
+    expect(versionCurrencyLabel({ slot: "canary", isCurrentLive: false, isCurrentCanary: false })).toBe("历史灰度版本");
+  });
+
+  it("RETIRED 与 ROLLED_BACK 视为终态", () => {
+    expect(isTerminalLabStage("RETIRED")).toBe(true);
+    expect(isTerminalLabStage("ROLLED_BACK")).toBe(true);
+    expect(isTerminalLabStage("SHADOW")).toBe(false);
   });
 });

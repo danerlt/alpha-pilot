@@ -358,13 +358,19 @@ export function toWireLabCandidate(c: LabCandidate) {
         shadow: sideFromPairs(c.metrics, "shadow"),
         live: sideFromPairs(c.metrics, "live"),
       },
-      groups: c.metricGroups.map((g) => ({
-        asset_class: g.assetClass,
-        market_type: g.marketType,
-        position_side: g.positionSide,
-        shadow: sideFromPairs(g.metrics, "shadow"),
-        live: sideFromPairs(g.metrics, "live"),
-      })),
+      groups: c.metricGroups.map((g) => {
+        const shadow = sideFromPairs(g.metrics, "shadow");
+        const live = sideFromPairs(g.metrics, "live");
+        return {
+          asset_class: g.assetClass,
+          market_type: g.marketType,
+          position_side: g.positionSide,
+          decisions: shadow.decisions,
+          simulated_pnl_pct: shadow.simulated_pnl_pct,
+          live_trades: live.trades,
+          live_net_pnl_pct: live.net_pnl_pct,
+        };
+      }),
       shadow: sideFromPairs(c.metrics, "shadow"),
       live: sideFromPairs(c.metrics, "live"),
     },

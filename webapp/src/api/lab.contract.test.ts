@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
 import { server } from "@/test/setup";
 import { labApi } from "./services";
-import { fromWireLabLearningRecord } from "./wire";
+import { fromWireLabCandidate, fromWireLabLearningRecord } from "./wire";
 
 describe("实验室契约 v1", () => {
   it("学习记录按冻结字段映射，现货资金费用保持空", async () => {
@@ -131,5 +131,51 @@ describe("实验室契约 v1", () => {
 
   it("历史验证未通过时 start 被拒绝", async () => {
     await expect(labApi.start("3")).rejects.toMatchObject({ code: "400002" });
+  });
+
+  it("分类影子指标按后端平铺 groups 字段解析", () => {
+    const mapped = fromWireLabCandidate({
+      id: 1,
+      name: "flat-groups",
+      source: "manual",
+      stage: "SHADOW",
+      params: {},
+      shadow_progress: 0.7,
+      shadow_days_target: 14,
+      promote_eligible: true,
+      metrics: {
+        shadow: { decisions: 34, simulated_pnl_pct: 4.8, win_rate: 0.61 },
+        live: { trades: 31, net_pnl_pct: 3.9, win_rate: 0.57 },
+        groups: [
+          {
+            asset_class: "CRYPTO",
+            market_type: "SPOT",
+            position_side: "LONG",
+            decisions: 18,
+            simulated_pnl_pct: 3.1,
+            live_trades: 16,
+            live_net_pnl_pct: 2.4,
+          },
+        ],
+      },
+    });
+    expect(mapped.metricGroups).toHaveLength(1);
+    expect(mapped.metricGroups[0].marketType).toBe("SPOT");
+    expect(mapped.metricGroups[0].metrics.find((m) => m.k.includes("交易数"))).toMatchObject({
+      shadow: 18,
+      live: 16,
+    });
+    expect(mapped.metricGroups[0].metrics.find((m) => m.k === "净收益")).toMatchObject({
+      shadow: "+3.10%",
+      live: "+2.40%",
+    });
+  });
+
+  it("候选列表分组指标来自 MSW 平铺结构", async () => {
+    const rows = await labApi.candidates();
+    const first = rows.find((r) => r.title.includes("趋势跟随"));
+    const spot = first?.metricGroups.find((g) => g.marketType === "SPOT" && g.positionSide === "LONG");
+    expect(spot?.metrics.find((m) => m.k.includes("交易数"))?.shadow).toBe(18);
+    expect(spot?.metrics.find((m) => m.k === "净收益")?.shadow).toBe("+3.10%");
   });
 });

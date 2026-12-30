@@ -54,8 +54,18 @@ export function showContractFields(marketType: MarketType): boolean {
   return isFutures(marketType);
 }
 
-export function slotLabel(slot: LabSlot): string {
-  return slot === "canary" ? "当前灰度版本" : "当前上线版本";
+export function versionCurrencyLabel(version: {
+  slot: LabSlot;
+  isCurrentLive: boolean;
+  isCurrentCanary: boolean;
+}): string {
+  if (version.isCurrentLive) return "当前上线版本";
+  if (version.isCurrentCanary) return "当前灰度版本";
+  return version.slot === "canary" ? "历史灰度版本" : "历史上线版本";
+}
+
+export function isTerminalLabStage(stage: LabStage): boolean {
+  return stage === "RETIRED" || stage === "ROLLED_BACK";
 }
 
 export function formatParamValue(value: unknown): string {

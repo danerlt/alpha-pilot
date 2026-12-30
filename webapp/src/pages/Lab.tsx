@@ -30,10 +30,11 @@ import {
   labSourceLabel,
   labStageLabel,
   learningMarketLine,
+  isTerminalLabStage,
   parseSymbolList,
   positionSideLabel,
   showContractFields,
-  slotLabel,
+  versionCurrencyLabel,
 } from "@/lib/labDisplay";
 
 const STAGE_TONE: Record<LabStage, "violet" | "default" | "amber" | "mint" | "rose"> = {
@@ -45,7 +46,18 @@ const STAGE_TONE: Record<LabStage, "violet" | "default" | "amber" | "mint" | "ro
   ROLLED_BACK: "rose",
 };
 
-function VersionSummary({ version, empty }: { version: LabVersion | null; empty: string }) {
+function VersionSummary({
+  version,
+  empty,
+  loading = false,
+}: {
+  version: LabVersion | null;
+  empty: string;
+  loading?: boolean;
+}) {
+  if (loading) {
+    return <div className="text-xs text-fg-4">加载中…</div>;
+  }
   if (!version) {
     return <div className="text-xs text-fg-4">{empty}</div>;
   }
@@ -55,6 +67,9 @@ function VersionSummary({ version, empty }: { version: LabVersion | null; empty:
         <span className="font-mono font-semibold text-fg-1">版本 {version.versionId}</span>
         {version.isCurrentLive && <Pill tone="mint">当前上线版本</Pill>}
         {version.isCurrentCanary && <Pill tone="amber">当前灰度版本</Pill>}
+        {!version.isCurrentLive && !version.isCurrentCanary && (
+          <Pill>{version.slot === "canary" ? "历史灰度版本" : "历史上线版本"}</Pill>
+        )}
         <Pill>{version.slot}</Pill>
       </div>
       <div className="text-fg-3">
@@ -94,12 +109,14 @@ function CandidateCard({
   onTerminate: (c: LabCandidate) => void;
 }) {
   const isQueued = c.stage === "QUEUED";
+  const isTerminal = isTerminalLabStage(c.stage);
   const better =
     c.metrics.filter((m) => m.better === "shadow").length >
     c.metrics.filter((m) => m.better === "live").length;
   const startReady = canStartShadow(c.historyStatus);
   return (
-    <Card style={better ? { borderColor: "rgba(124,92,255,.4)" } : undefined}>
+    <div data-testid={`candidate-${c.stage}-${c.id}`}>
+    <Card style={better && !isTerminal ? { borderColor: "rgba(124,92,255,.4)" } : undefined}>
       <div className="mb-3 flex items-start gap-3">
         <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] bg-violet-soft">
           <Layers size={16} className="text-violet" />
@@ -139,7 +156,12 @@ function CandidateCard({
         </div>
       )}
 
-      {isQueued ? (
+      {isTerminal ? (
+        <div className="text-xs text-fg-4">
+          只读归档记录
+          {c.rollbackReason ? ` · ${c.rollbackReason}` : ""}
+        </div>
+      ) : isQueued ? (
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex-1 text-xs text-fg-3">
             {startReady
@@ -208,7 +230,7 @@ function CandidateCard({
                 <div
                   key={`${g.assetClass}-${g.marketType}-${g.positionSide}`}
                   className="rounded-sm border border-line-soft px-3 py-2"
-                  data-testid={`metric-group-${g.marketType}-${g.positionSide}`}
+                  data-testid={`metric-group-${g.assetClass}-${g.marketType}-${g.positionSide}`}
                 >
                   <div className="mb-1 text-xs font-semibold text-fg-2">
                     {learningMarketLine(g.assetClass, g.marketType, g.positionSide)}
@@ -250,7 +272,7 @@ function CandidateCard({
                 {c.blockReason ?? "表现未达标"}
               </button>
             )}
-            {canSubmit && (
+            {canSubmit && !isTerminal && (
               <button
                 onClick={() => onTerminate(c)}
                 className="cursor-pointer rounded-[9px] border border-line bg-transparent px-3.5 py-[9px] text-xs text-fg-3 hover:text-rose"
@@ -263,6 +285,7 @@ function CandidateCard({
         </>
       )}
     </Card>
+    </div>
   );
 }
 
@@ -304,9 +327,12 @@ export default function Lab() {
   const { data: candidates = [] } = useLabCandidates();
   const { data: history = [] } = useLabHistory();
   const { data: records = [] } = useLabLearningRecords();
-  const { data: versions = [] } = useLabVersions();
-  const { data: active } = useLabActiveVersions();
-  const { data: evolution } = useLabEvolutionStatus();
+  const versionsQuery = useLabVersions();
+  const activeQuery = useLabActiveVersions();
+  const evolutionQuery = useLabEvolutionStatus();
+  const versions = versionsQuery.data ?? [];
+  const active = activeQuery.data;
+  const evolution = evolutionQuery.data;
   const [confirm, setConfirm] = useState<
     | { kind: "promote" | "terminate"; c: LabCandidate }
     | { kind: "rollback" }
@@ -398,6 +424,10 @@ export default function Lab() {
         <Card title="自进化状态">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="text-xs leading-relaxed text-fg-3">
+              {evolutionQuery.isLoading ? (
+                <div className="text-fg-4">加载中…</div>
+              ) : (
+              <>
               <div className="mb-1 flex items-center gap-2">
                 <Pill tone={evolution?.state === "paused" ? "amber" : "mint"}>
                   {evolution?.state === "paused" ? "已暂停" : "运行中"}
@@ -411,8 +441,10 @@ export default function Lab() {
                 </div>
               )}
               <div className="mt-1 text-fg-4">{EVOLUTION_VS_HALT_COPY}</div>
+              </>
+              )}
             </div>
-            {canApprove && (
+            {canApprove && !evolutionQuery.isLoading && (
               <div className="flex gap-2">
                 {evolution?.state === "paused" ? (
                   <button
@@ -436,10 +468,18 @@ export default function Lab() {
 
         <div className="grid gap-5 min-[1000px]:grid-cols-2">
           <Card title="当前上线版本">
-            <VersionSummary version={active?.live ?? null} empty="当前没有上线版本，决策使用内置默认参数" />
+            <VersionSummary
+              version={active?.live ?? null}
+              empty="当前没有上线版本，决策使用内置默认参数"
+              loading={activeQuery.isLoading}
+            />
           </Card>
           <Card title="当前灰度版本">
-            <VersionSummary version={active?.canary ?? null} empty="当前没有灰度版本" />
+            <VersionSummary
+              version={active?.canary ?? null}
+              empty="当前没有灰度版本"
+              loading={activeQuery.isLoading}
+            />
             {canApprove && (
               <button
                 onClick={() => setConfirm({ kind: "rollback" })}
@@ -558,17 +598,21 @@ export default function Lab() {
         </Card>
 
         <Card title="参数版本">
+          {versionsQuery.isLoading ? (
+            <div className="text-xs text-fg-4">加载中…</div>
+          ) : (
           <div className="flex flex-col gap-3">
             {versions.map((v) => (
               <div key={v.versionId} className="rounded-sm border border-line-soft px-3 py-2" data-testid={`version-${v.versionId}`}>
                 <VersionSummary version={v} empty="" />
                 <div className="mt-1 font-mono text-[11px] text-fg-4">
-                  {v.changeType} · {slotLabel(v.slot)}
+                  {v.changeType} · {versionCurrencyLabel(v)}
                   {v.rolledBackAt ? ` · 已回滚 ${v.rolledBackAt}` : ""}
                 </div>
               </div>
             ))}
           </div>
+          )}
         </Card>
       </div>
 

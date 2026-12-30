@@ -760,8 +760,8 @@ function metricPairs(shadow: LabSideMetrics, live: LabSideMetrics): LabMetricPai
   ];
 }
 
-function asSideMetrics(v: unknown): LabSideMetrics {
-  return v && typeof v === "object" ? (v as LabSideMetrics) : {};
+function asNumber(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
 function parseMetricGroups(metrics: Record<string, unknown>): LabMetricGroup[] {
@@ -775,11 +775,21 @@ function parseMetricGroups(metrics: Record<string, unknown>): LabMetricGroup[] {
     if (!row || typeof row !== "object") return [];
     const g = row as Record<string, unknown>;
     const marketType = asMarketType(typeof g.market_type === "string" ? g.market_type : null);
+    // 后端 PR #16 compare_metrics.groups[] 为平铺字段，不是 nested shadow/live。
     return [{
       assetClass: asAssetClass(typeof g.asset_class === "string" ? g.asset_class : null),
       marketType,
       positionSide: asPositionSide(typeof g.position_side === "string" ? g.position_side : null),
-      metrics: metricPairs(asSideMetrics(g.shadow), asSideMetrics(g.live)),
+      metrics: metricPairs(
+        {
+          decisions: asNumber(g.decisions) ?? 0,
+          simulated_pnl_pct: asNumber(g.simulated_pnl_pct),
+        },
+        {
+          trades: asNumber(g.live_trades) ?? 0,
+          net_pnl_pct: asNumber(g.live_net_pnl_pct),
+        },
+      ),
     }];
   });
 }
