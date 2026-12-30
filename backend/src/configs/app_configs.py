@@ -17,6 +17,25 @@ from src.common.enums import TradingMode  # 阶段 2 会迁到 src/common/enums.
 _ENV_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".env"
 
 
+def ensure_psycopg2_driver(url: str) -> str:
+    """把未指定驱动的 Postgres URL 固定为项目实际安装的 psycopg2。
+
+    SQLAlchemy 2.1 起 ``postgresql://`` 默认走 psycopg（v3）。本仓库只安装
+    ``psycopg2-binary``，因此 driverless URL 必须改写成 ``postgresql+psycopg2://``，
+    否则 alembic / create_engine 会 ``ModuleNotFoundError: No module named 'psycopg'``。
+    已显式带驱动的 URL（含 ``postgresql+psycopg2://``）原样返回。
+    """
+    if not url:
+        return url
+    if url.startswith("postgresql+psycopg2://"):
+        return url
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url.removeprefix("postgresql://")
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url.removeprefix("postgres://")
+    return url
+
+
 # ── 占位与安全校验（保留现有逻辑）─────────────────────────────────────────────
 PLACEHOLDER_BINANCE_KEYS: frozenset[str] = frozenset(
     {"test-binance-api-key", "test-binance-api-secret", ""}
@@ -87,11 +106,11 @@ class PostgreSQLConfig(BaseSettings):
     @property
     def db_uri(self) -> str:
         """优先级：
-        1. DATABASE_URL 显式设为 postgresql:// 开头时直接使用（兼容旧 .env）
+        1. DATABASE_URL 显式设为 postgresql:// 开头时使用，并补齐 psycopg2 驱动
         2. 否则用 PG_* 字段拼接 postgresql+psycopg2:// URI
         """
         if self.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://", "postgres://")):
-            return self.DATABASE_URL
+            return ensure_psycopg2_driver(self.DATABASE_URL)
         return (
             f"postgresql+psycopg2://{self.PG_USER}:{quote_plus(self.PG_PASSWORD)}"
             f"@{self.PG_HOST}:{self.PG_PORT}/{self.PG_DB}"

@@ -8,7 +8,7 @@ from sqlalchemy import engine_from_config, pool
 # 将 src/ 加入路径，确保模型可导入
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src.configs.app_configs import get_settings
+from src.configs.app_configs import ensure_psycopg2_driver, get_settings
 
 # 从 src.models 导入所有模型类，确保 Base.metadata 包含全部表（必须显式 import 触发注册）
 from src.models import (  # noqa: F401
@@ -69,8 +69,8 @@ def _get_database_url() -> str:
     """
     configured_url = config.get_main_option("sqlalchemy.url")
     if configured_url and configured_url != "driver://user:pass@localhost/dbname":
-        return configured_url
-    return get_settings().db_uri
+        return ensure_psycopg2_driver(configured_url)
+    return ensure_psycopg2_driver(get_settings().db_uri)
 
 
 def run_migrations_offline() -> None:
