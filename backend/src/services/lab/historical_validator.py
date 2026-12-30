@@ -70,8 +70,8 @@ class HistoricalValidator:
         fee = float(thresholds["history_fee_rate"])
         slip = float(thresholds["history_slippage"])
         cost = 2 * (fee + slip)
-        params = merge_params(candidate.params_json, None)
         live_params = ParameterVersionService(self._session).live_params(candidate.trading_mode)
+        params = merge_params(live_params, candidate.params_json)
 
         baseline_rets: list[float] = []
         candidate_rets: list[float] = []

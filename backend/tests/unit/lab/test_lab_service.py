@@ -84,6 +84,18 @@ def test_transform_min_confidence_degrades_to_hold():
     base = {"action": "OPEN_LONG", "confidence": 0.5, "entry_price": 100.0}
     out = transform_proposal(base, {"min_confidence": 0.6})
     assert out["action"] == "HOLD"
+    assert out["hold_reason"] == "confidence<0.6"
+
+
+def test_transform_min_confidence_with_stop_loss_degrades_to_hold():
+    base = {
+        "action": "OPEN_LONG", "confidence": 0.2, "entry_price": 100.0,
+        "stop_loss": 95.0, "take_profit": 110.0,
+    }
+    out = transform_proposal(base, {"min_confidence": 0.6})
+    assert out["action"] == "HOLD"
+    assert out["hold_reason"] == "confidence<0.6"
+    assert out["stop_loss"] == 95.0
 
 
 def test_simulate_pnl_pct_paths():

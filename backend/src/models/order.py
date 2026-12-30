@@ -36,3 +36,4 @@ class Order(Base):
     leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
     stop_loss: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     take_profit: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    parameter_version_id: Mapped[int | None] = mapped_column(BigInteger)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from src.services.insight.regime.classifier import RegimeClassifier
 from src.services.lab.evolution_config import get_thresholds
 from src.services.lab.parameter_version_service import ParameterVersionService
 from src.services.lab.whitelist import DEFAULT_PARAMS, merge_params
@@ -54,6 +55,22 @@ def _degrade_mult(session: Session, trading_mode: str) -> float:
     return float(row.value_json)
 
 
+def apply_indicator_overrides(indicators: dict, params: dict) -> dict:
+    out = dict(indicators)
+    overrides = params.get("indicator_params") or {}
+    if not isinstance(overrides, dict):
+        return out
+    for key, value in overrides.items():
+        if key in out and value is not None:
+            out[key] = float(value)
+    return out
+
+
+def classify_regime_with_overlay(factors: dict, params: dict):
+    thresholds = params.get("regime_thresholds") if isinstance(params.get("regime_thresholds"), dict) else None
+    return RegimeClassifier(thresholds=thresholds).classify(factors)
+
+
 def apply_params_to_proposal(proposal: DecisionProposal, params: dict) -> DecisionProposal:
     data = proposal.model_dump()
     entry = data.get("entry_price")
@@ -76,6 +93,10 @@ def apply_params_to_proposal(proposal: DecisionProposal, params: dict) -> Decisi
             data["take_profit"] = round(entry + (tp - entry) * float(tp_mult), 8)
     if data.get("position_size_pct") and size_scale:
         data["position_size_pct"] = min(round(float(data["position_size_pct"]) * float(size_scale), 6), 1.0)
+    weights = params.get("strategy_weights") or {}
+    mode = data.get("strategy_mode")
+    if data.get("position_size_pct") and isinstance(weights, dict) and mode in weights:
+        data["position_size_pct"] = min(round(float(data["position_size_pct"]) * float(weights[mode]), 6), 1.0)
 
     if action in {"OPEN_LONG", "OPEN_SHORT"}:
         new_sl = data.get("stop_loss")

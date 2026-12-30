@@ -138,6 +138,97 @@ def test_learning_record_idempotent_and_missing_reasoning(session):
     assert payload["funding_fee_pnl"] is None
 
 
+def test_learning_records_filter_before_limit(session):
+    rec = LearningRecorder(session)
+    trades = session.query(Trade).order_by(Trade.id.asc()).all()
+    for trade in trades[:5]:
+        rec.record_closed_trade(trade)
+    session.commit()
+    # 再写入一条更早的 ETH 记录，确认过滤发生在 limit 之前
+    eth = Trade(
+        account_id=1, trading_mode="testnet", position_id=9001,
+        symbol="ETHUSDT", side="LONG", quantity=0.01,
+        entry_price=100.0, exit_price=101.0, pnl=1.0, pnl_pct=0.01,
+        exit_reason="take_profit", opened_at=trades[0].opened_at,
+        closed_at=trades[0].closed_at, holding_seconds=7200,
+        market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+    )
+    session.add(eth)
+    session.flush()
+    rec.record_closed_trade(eth)
+    session.commit()
+    rows = rec.list_records(trading_mode="testnet", symbol="ETHUSDT", limit=1)
+    assert len(rows) == 1
+    assert rows[0]["symbol"] == "ETHUSDT"
+
+
+def test_perp_learning_record_includes_funding(session):
+    from src.models.funding_payment import FundingPayment
+
+    now = datetime.now(tz=timezone.utc)
+    trade = Trade(
+        account_id=1, trading_mode="testnet", position_id=8001,
+        symbol="BTCUSDT", side="LONG", quantity=1.0,
+        entry_price=100.0, exit_price=110.0, pnl=10.0, pnl_pct=0.10,
+        exit_reason="take_profit", opened_at=now - timedelta(hours=8),
+        closed_at=now, holding_seconds=28800,
+        market_type="USDM_PERP", asset_class="CRYPTO", position_side="LONG",
+    )
+    session.add(trade)
+    session.add(FundingPayment(
+        account_id=1, trading_mode="testnet", symbol="BTCUSDT",
+        position_id=8001, rate=0.0001, payment_usdt=-2.0,
+        funding_time=now - timedelta(hours=1), market_type="USDM_PERP",
+    ))
+    session.flush()
+    row = LearningRecorder(session).record_closed_trade(trade)
+    session.commit()
+    payload = LearningRecorder(session).to_read(row)
+    assert payload["funding_fee_pnl"] == pytest.approx(-2.0)
+    assert payload["pnl"] == pytest.approx(8.0)
+    assert payload["pnl_includes_funding"] is True
+
+
+def test_canary_baseline_filters_before_limit(session):
+    svc = LabService(session)
+    row = svc.submit(
+        name="baseline", description=None, params={"sl_mult": 0.8},
+        trading_mode="testnet", user_id=1,
+    )
+    row.stage = "CANARY"
+    row.canary_started_at = datetime.now(tz=timezone.utc) - timedelta(days=8)
+    row.applied_version_id = 1
+    now = datetime.now(tz=timezone.utc)
+    for i in range(10):
+        session.add(Trade(
+            account_id=1, trading_mode="testnet", position_id=2000 + i,
+            symbol="BTCUSDT", side="LONG", quantity=0.01,
+            entry_price=100.0, exit_price=101.0, pnl=1.0, pnl_pct=0.01,
+            exit_reason="take_profit", opened_at=now - timedelta(hours=2),
+            closed_at=now - timedelta(minutes=i), holding_seconds=7200,
+            market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+            parameter_version_id=1,
+        ))
+    session.commit()
+    evidence = svc._canary_evidence(row)
+    assert evidence["trades"] == 10
+    assert evidence["baseline_net"] > 0
+
+
+def test_strategy_weights_scale_position_size():
+    from src.services.lab.decision_overlay import apply_params_to_proposal
+    from src.services.strategy.proposal import DecisionProposal
+
+    proposal = DecisionProposal(
+        account_id=1, symbol="BTCUSDT", timeframe="1h",
+        action="OPEN_LONG", confidence=0.7, entry_price=100.0,
+        stop_loss=95.0, take_profit=110.0, position_size_pct=0.10,
+        strategy_mode="ai_trend", source="ai_trader",
+    )
+    out = apply_params_to_proposal(proposal, {"strategy_weights": {"ai_trend": 0.5}, "size_scale": 1.0})
+    assert out.position_size_pct == pytest.approx(0.05)
+
+
 def test_short_shadow_pnl_and_stop_direction():
     base = {
         "action": "OPEN_SHORT", "entry_price": 100.0, "stop_loss": 110.0,

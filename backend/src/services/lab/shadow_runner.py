@@ -59,7 +59,15 @@ def transform_proposal(base: dict, params: dict) -> dict:
         out["position_size_pct"] = min(
             round(out["position_size_pct"] * float(params["size_scale"]), 6), 1.0,
         )
-    if action in {"OPEN_LONG", "OPEN_SHORT"}:
+    min_conf = params.get("min_confidence")
+    if (
+        min_conf is not None
+        and out.get("action") == "OPEN_LONG"
+        and float(out.get("confidence") or 0) < float(min_conf)
+    ):
+        out["action"] = "HOLD"
+        out["hold_reason"] = f"confidence<{min_conf}"
+    if action in {"OPEN_LONG", "OPEN_SHORT"} and out.get("action") in {"OPEN_LONG", "OPEN_SHORT"}:
         new_sl = out.get("stop_loss")
         if not new_sl or not entry or float(new_sl) == float(entry):
             out["action"] = "HOLD"

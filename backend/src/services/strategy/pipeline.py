@@ -25,8 +25,14 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from src.models.decision import AIDecision
 from src.services.insight.experience.retriever import ExperienceRetriever, ExperienceSummary
-from src.services.lab.decision_overlay import apply_params_to_proposal, resolve_overlay
+from src.services.lab.decision_overlay import (
+    apply_indicator_overrides,
+    apply_params_to_proposal,
+    classify_regime_with_overlay,
+    resolve_overlay,
+)
 from src.services.strategy.decision_solver import DecisionSolver
 from src.services.strategy.prompt_composer import (
     PromptComposer,
@@ -84,8 +90,13 @@ class AITraderPipeline:
 
     def run(self, inp: PipelineInput) -> tuple[DecisionProposal, int | None]:
         overlay = None
+        overlay_params = {}
         if inp.source != "shadow":
             overlay = resolve_overlay(self._session, trading_mode=inp.trading_mode, symbol=inp.symbol)
+            overlay_params = overlay.get("params") or {}
+            inp.indicators = apply_indicator_overrides(inp.indicators, overlay_params)
+            if overlay_params.get("regime_thresholds"):
+                inp.regime = classify_regime_with_overlay(inp.factors, overlay_params).regime
 
         # Stage 1: experience retrieval (cheap, non-fatal if it errors).
         try:
@@ -100,12 +111,18 @@ class AITraderPipeline:
             recent = []
 
         recent_payload = [e.__dict__ for e in recent]
-        summary = ((overlay or {}).get("params") or {}).get("experience_summary")
-        if summary:
+        summary = overlay_params.get("experience_summary")
+        overlay_meta = {
+            k: overlay_params.get(k)
+            for k in ("strategy_weights", "indicator_params", "regime_thresholds", "experience_summary")
+            if overlay_params.get(k)
+        }
+        if summary or overlay_meta:
             recent_payload.append({
                 "symbol": inp.symbol, "regime_at_open": inp.regime, "strategy_mode": "overlay",
                 "pnl_pct": None, "hold_duration": None, "exit_reason": None,
                 "experience_summary": summary,
+                "overlay_params": overlay_meta,
             })
 
         # Stage 2: prompt composition.
@@ -162,6 +179,12 @@ class AITraderPipeline:
             proposal.market_type = inp.market_type
             if inp.asset_class:
                 proposal.asset_class = inp.asset_class
+
+        if overlay is not None and decision_id is not None:
+            decision_row = self._session.get(AIDecision, decision_id)
+            if decision_row is not None:
+                decision_row.parameter_version_id = overlay.get("version_id")
+                self._session.flush()
 
         # Stage 4: review.
         try:

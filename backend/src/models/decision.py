@@ -39,3 +39,4 @@ class AIDecision(Base):
     market_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
     asset_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
     leverage: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    parameter_version_id: Mapped[int | None] = mapped_column(BigInteger)

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from src.models.decision import AIDecision
 from src.models.experience import ExperienceRecord
+from src.models.funding_payment import FundingPayment
 from src.models.regime import RegimeSnapshot
 from src.models.trade import Trade
 
@@ -42,6 +43,13 @@ class LearningRecorder:
         regime_at_close = self._latest_regime(trade)
         market_type = trade.market_type or "SPOT"
         is_perp = market_type != "SPOT"
+        funding_fee = self._funding_fee(trade) if is_perp else None
+        price_pnl = float(trade.pnl or 0)
+        qty = float(trade.quantity or 0)
+        entry = float(trade.entry_price or 0)
+        pnl = price_pnl + (funding_fee or 0.0) if is_perp else price_pnl
+        notional = entry * qty
+        pnl_pct = (pnl / notional) if is_perp and notional else float(trade.pnl_pct or 0)
         row = ExperienceRecord(
             account_id=trade.account_id,
             trading_mode=trade.trading_mode,
@@ -54,8 +62,8 @@ class LearningRecorder:
             action="CLOSE_SHORT" if (trade.position_side or trade.side) == "SHORT" else "CLOSE_LONG",
             entry_price=trade.entry_price,
             exit_price=trade.exit_price,
-            pnl=trade.pnl,
-            pnl_pct=trade.pnl_pct,
+            pnl=pnl,
+            pnl_pct=pnl_pct,
             exit_reason=trade.exit_reason,
             holding_seconds=trade.holding_seconds,
             recorded_at=datetime.now(tz=timezone.utc),
@@ -66,7 +74,7 @@ class LearningRecorder:
             asset_class=trade.asset_class,
             position_side=trade.position_side or trade.side or "LONG",
             parameter_version_id=trade.parameter_version_id,
-            funding_fee_pnl=float(trade.funding_pnl) if is_perp and trade.funding_pnl is not None else None,
+            funding_fee_pnl=funding_fee,
             decision_id=trade.ai_decision_id,
             opened_at=trade.opened_at,
             closed_at=trade.closed_at,
@@ -80,30 +88,26 @@ class LearningRecorder:
         asset_class: str | None = None, position_side: str | None = None,
         from_ts: datetime | None = None, to_ts: datetime | None = None, limit: int = 50,
     ) -> list[dict]:
-        stmt = (
-            select(ExperienceRecord)
-            .where(ExperienceRecord.trading_mode == trading_mode)
-            .order_by(ExperienceRecord.id.desc())
-            .limit(limit)
+        stmt = select(ExperienceRecord).where(ExperienceRecord.trading_mode == trading_mode)
+        if symbol:
+            stmt = stmt.where(ExperienceRecord.symbol == symbol)
+        if market_type:
+            stmt = stmt.where(ExperienceRecord.market_type == market_type)
+        if asset_class:
+            stmt = stmt.where(ExperienceRecord.asset_class == asset_class)
+        if position_side:
+            stmt = stmt.where(ExperienceRecord.position_side == position_side)
+        if from_ts:
+            stmt = stmt.where(ExperienceRecord.closed_at >= from_ts)
+        if to_ts:
+            stmt = stmt.where(ExperienceRecord.closed_at <= to_ts)
+        rows = list(
+            self._session.execute(
+                stmt.order_by(ExperienceRecord.id.desc()).limit(limit)
+            )
+            .scalars()
         )
-        rows = list(self._session.execute(stmt).scalars())
-        out = []
-        for row in rows:
-            if symbol and row.symbol != symbol:
-                continue
-            if market_type and row.market_type != market_type:
-                continue
-            if asset_class and row.asset_class != asset_class:
-                continue
-            if position_side and row.position_side != position_side:
-                continue
-            closed_at = row.closed_at or row.recorded_at
-            if from_ts and closed_at and closed_at < from_ts:
-                continue
-            if to_ts and closed_at and closed_at > to_ts:
-                continue
-            out.append(self.to_read(row))
-        return out
+        return [self.to_read(row) for row in rows]
 
     def to_read(self, row: ExperienceRecord) -> dict:
         market_type = row.market_type or "SPOT"
@@ -123,7 +127,7 @@ class LearningRecorder:
             "pnl": float(row.pnl) if row.pnl is not None else None,
             "pnl_pct": float(row.pnl_pct) if row.pnl_pct is not None else None,
             "funding_fee_pnl": float(row.funding_fee_pnl) if is_perp and row.funding_fee_pnl is not None else None,
-            "pnl_includes_funding": is_perp,
+            "pnl_includes_funding": bool(is_perp),
             "exit_reason": row.exit_reason,
             "parameter_version_id": row.parameter_version_id,
             "decision_id": row.decision_id,
@@ -144,3 +148,20 @@ class LearningRecorder:
             .first()
         )
         return snap.regime if snap is not None else trade.regime
+
+    def _funding_fee(self, trade: Trade) -> float:
+        if trade.funding_pnl is not None:
+            return float(trade.funding_pnl)
+        stmt = (
+            select(FundingPayment)
+            .where(FundingPayment.trading_mode == trade.trading_mode)
+            .where(FundingPayment.symbol == trade.symbol)
+        )
+        if trade.position_id:
+            stmt = stmt.where(FundingPayment.position_id == trade.position_id)
+        if trade.opened_at:
+            stmt = stmt.where(FundingPayment.funding_time >= trade.opened_at)
+        if trade.closed_at:
+            stmt = stmt.where(FundingPayment.funding_time <= trade.closed_at)
+        rows = list(self._session.execute(stmt).scalars())
+        return float(sum(float(r.payment_usdt or 0) for r in rows))

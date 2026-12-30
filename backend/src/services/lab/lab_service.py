@@ -484,18 +484,21 @@ class LabService:
                 .scalars()
             )
         version_net = sum(float(t.pnl_pct or 0) for t in trades)
-        baseline = list(
-            self._session.execute(
+        baseline_stmt = (
+            select(Trade)
+            .where(Trade.trading_mode == row.trading_mode)
+            .order_by(Trade.closed_at.desc())
+            .limit(max(len(trades), 10))
+        )
+        if started is not None:
+            baseline_stmt = (
                 select(Trade)
                 .where(Trade.trading_mode == row.trading_mode)
+                .where(Trade.closed_at < started)
                 .order_by(Trade.closed_at.desc())
                 .limit(max(len(trades), 10))
             )
-            .scalars()
-        )
-        # 基线取灰度开始前的交易
-        if started is not None:
-            baseline = [t for t in baseline if t.closed_at and t.closed_at < started]
+        baseline = list(self._session.execute(baseline_stmt).scalars())
         baseline_net = sum(float(t.pnl_pct or 0) for t in baseline)
         return {"trades": len(trades), "version_net": version_net, "baseline_net": baseline_net}
 
