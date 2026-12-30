@@ -220,6 +220,7 @@ class OrderExecutor:
             leverage=float(proposal.leverage) if is_futures(market_type) and proposal.leverage else None,
             stop_loss=proposal.stop_loss,
             take_profit=proposal.take_profit,
+            parameter_version_id=self._decision_parameter_version_id(decision_id),
         )
         self._session.add(order_row)
         self._session.flush()
@@ -345,6 +346,7 @@ class OrderExecutor:
             reduce_only=is_futures(market_type),
             intent=intent if quantity is None or abs(qty - float(position.quantity)) < 1e-12 else "REDUCE",
             leverage=position.leverage,
+            parameter_version_id=position.parameter_version_id,
         )
         self._session.add(order_row)
         self._session.flush()
@@ -575,6 +577,7 @@ class OrderExecutor:
                 liquidation_price=liq,
                 position_side=position_side,
                 mark_price=fill_price if is_futures(market_type) else None,
+                parameter_version_id=order_row.parameter_version_id,
             )
             self._session.add(existing)
             self._session.flush()
@@ -662,9 +665,15 @@ class OrderExecutor:
             asset_class=position.asset_class,
             position_side=side_label,
             leverage=position.leverage,
+            parameter_version_id=position.parameter_version_id,
+            funding_pnl=self._funding_pnl_for(position) if (position.market_type or "SPOT") != "SPOT" else None,
         )
         self._session.add(trade)
         self._session.flush()
+        if fully_closed:
+            from src.services.lab.learning_recorder import LearningRecorder
+
+            LearningRecorder(self._session).record_closed_trade(trade)
 
         if fully_closed:
             self._publish_outbox(
@@ -684,6 +693,25 @@ class OrderExecutor:
             ),
         )
         return trade
+
+    def _funding_pnl_for(self, position: Position) -> float:
+        from src.models.funding_payment import FundingPayment
+
+        stmt = (
+            select(FundingPayment)
+            .where(FundingPayment.trading_mode == position.trading_mode)
+            .where(FundingPayment.position_id == position.id)
+        )
+        rows = list(self._session.execute(stmt).scalars())
+        return float(sum(float(r.payment_usdt or 0) for r in rows))
+
+    def _decision_parameter_version_id(self, decision_id: int | None) -> int | None:
+        if not decision_id:
+            return None
+        from src.models.decision import AIDecision
+
+        decision = self._session.get(AIDecision, decision_id)
+        return decision.parameter_version_id if decision is not None else None
 
     def _publish_outbox(
         self, *, aggregate_id, account_id, trading_mode, trace_id,

@@ -53,6 +53,11 @@ from src.services.insight.experience.retriever import ExperienceRetriever
 from src.services.insight.factors.computer import FactorComputer
 from src.services.insight.indicators.computer import IndicatorComputer
 from src.services.insight.regime.classifier import RegimeClassifier
+from src.services.lab.decision_overlay import (
+    apply_indicator_overrides,
+    classify_regime_with_overlay,
+    resolve_overlay,
+)
 from src.services.risk.kill_switch import KillSwitchService
 from src.services.strategy.decision_solver import DecisionSolver
 from src.services.strategy.pipeline import AITraderPipeline, PipelineInput
@@ -214,6 +219,9 @@ def _run_one_symbol_tf(
             trace_id=trace_id,
         )
 
+    overlay = resolve_overlay(db, trading_mode=trading_mode, symbol=symbol)
+    overlay_params = overlay.get("params") or {}
+
     # 4. 分类 regime
     regime_result = deps.regime_classifier.classify_and_store(
         session=db,
@@ -280,6 +288,10 @@ def _run_one_symbol_tf(
         "bb_lower": values.bb_lower,
         "volume_ma": values.volume_ma, "volatility": values.volatility,
     }
+    indicators_dict = apply_indicator_overrides(indicators_dict, overlay_params)
+    decision_regime = regime_result.regime
+    if overlay_params.get("regime_thresholds"):
+        decision_regime = classify_regime_with_overlay(factors, overlay_params).regime
 
     pipeline_input = PipelineInput(
         account_id=account_id, trading_mode=trading_mode,
@@ -287,7 +299,7 @@ def _run_one_symbol_tf(
         current_price=current_price,
         indicators=indicators_dict,
         factors=factors,
-        regime=regime_result.regime,
+        regime=decision_regime,
         open_position=open_position_dict,
         account_snapshot={
             "available_usdt": available_usdt,

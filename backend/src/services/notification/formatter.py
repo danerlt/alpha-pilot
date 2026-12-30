@@ -90,6 +90,15 @@ def _fmt_trade_closed(env: EventEnvelope) -> tuple[str, str, str]:
     )
 
 
+def _fmt_lab_update(env: EventEnvelope) -> tuple[str, str, str]:
+    p = env.payload
+    stage = p.get("stage")
+    reason = p.get("reason") or ""
+    if stage == "ROLLED_BACK":
+        return "warn", f"🟠 [{_mode_tag(env)}] 实验室版本回滚", f"候选ID: {p.get('candidate_id')} | 原因: {reason}"
+    return "info", f"⚪ [{_mode_tag(env)}] 实验室状态 {stage}", f"候选ID: {p.get('candidate_id')} | 原因: {reason}"
+
+
 def _fmt_manual_override(env: EventEnvelope) -> tuple[str, str, str]:
     p = env.payload
     return (
@@ -108,6 +117,7 @@ _FORMATTERS: dict[str, Callable[[EventEnvelope], tuple[str, str, str]]] = {
     "position.closed": _fmt_position_closed,
     "trade.closed": _fmt_trade_closed,
     "manual.override": _fmt_manual_override,
+    "lab.update": _fmt_lab_update,
 }
 
 ALERT_EVENT_TYPES: frozenset[str] = frozenset(_FORMATTERS.keys())

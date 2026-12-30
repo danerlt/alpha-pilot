@@ -25,7 +25,10 @@ def lab_job() -> None:
                 session, get_adapter(), outbox=OutboxWriter(),
                 llm=get_llm_client(),
             ).run_once(trading_mode=trading_mode)
-        if any(stats.values()):
-            logger.info("lab_job done: %s", stats)
+            from src.services.lab.evolution_controller import EvolutionController
+
+            evo = EvolutionController(session, outbox=OutboxWriter()).run_cycle(trading_mode=trading_mode)
+        if any(stats.values()) or evo.get("ran"):
+            logger.info("lab_job done: %s evo=%s", stats, evo)
     except Exception:
         logger.exception("lab_job failed")

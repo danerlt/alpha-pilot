@@ -36,3 +36,4 @@ class Position(Base):
     mark_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     close_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
     close_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    parameter_version_id: Mapped[int | None] = mapped_column(BigInteger)

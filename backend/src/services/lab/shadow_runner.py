@@ -44,10 +44,17 @@ def transform_proposal(base: dict, params: dict) -> dict:
     entry = out.get("entry_price")
     sl = out.get("stop_loss")
     tp = out.get("take_profit")
+    action = out.get("action")
     if entry and sl and params.get("sl_mult"):
-        out["stop_loss"] = round(entry - (entry - sl) * float(params["sl_mult"]), 8)
+        if action == "OPEN_SHORT":
+            out["stop_loss"] = round(entry + (sl - entry) * float(params["sl_mult"]), 8)
+        else:
+            out["stop_loss"] = round(entry - (entry - sl) * float(params["sl_mult"]), 8)
     if entry and tp and params.get("tp_mult"):
-        out["take_profit"] = round(entry + (tp - entry) * float(params["tp_mult"]), 8)
+        if action == "OPEN_SHORT":
+            out["take_profit"] = round(entry - (entry - tp) * float(params["tp_mult"]), 8)
+        else:
+            out["take_profit"] = round(entry + (tp - entry) * float(params["tp_mult"]), 8)
     if out.get("position_size_pct") and params.get("size_scale"):
         out["position_size_pct"] = min(
             round(out["position_size_pct"] * float(params["size_scale"]), 6), 1.0,
@@ -60,12 +67,27 @@ def transform_proposal(base: dict, params: dict) -> dict:
     ):
         out["action"] = "HOLD"
         out["hold_reason"] = f"confidence<{min_conf}"
+    if action in {"OPEN_LONG", "OPEN_SHORT"} and out.get("action") in {"OPEN_LONG", "OPEN_SHORT"}:
+        new_sl = out.get("stop_loss")
+        if not new_sl or not entry or float(new_sl) == float(entry):
+            out["action"] = "HOLD"
+            out["hold_reason"] = "stop_loss_required"
+        elif action == "OPEN_LONG" and float(new_sl) >= float(entry):
+            out["action"] = "HOLD"
+            out["hold_reason"] = "invalid_long_stop"
+        elif action == "OPEN_SHORT" and float(new_sl) <= float(entry):
+            out["action"] = "HOLD"
+            out["hold_reason"] = "invalid_short_stop"
+    if (out.get("market_type") or "SPOT") == "SPOT" and out.get("action") == "OPEN_SHORT":
+        out["action"] = "HOLD"
+        out["hold_reason"] = "spot_short_forbidden"
     return out
 
 
 def simulate_pnl_pct(proposal: dict, current_price: float) -> float | None:
-    """OPEN_LONG 影子 proposal 的模拟 PnL (pct×size 口径); 其他动作返回 None。"""
-    if proposal.get("action") != "OPEN_LONG":
+    """OPEN_LONG / OPEN_SHORT 影子 proposal 的模拟 PnL (pct×size 口径); 其他动作返回 None。"""
+    action = proposal.get("action")
+    if action not in {"OPEN_LONG", "OPEN_SHORT"}:
         return None
     entry = proposal.get("entry_price")
     if not entry or current_price <= 0:
@@ -73,12 +95,20 @@ def simulate_pnl_pct(proposal: dict, current_price: float) -> float | None:
     sl = proposal.get("stop_loss")
     tp = proposal.get("take_profit")
     size = float(proposal.get("position_size_pct") or 0.1)
-    if sl and current_price <= sl:
-        raw = (sl - entry) / entry
-    elif tp and current_price >= tp:
-        raw = (tp - entry) / entry
+    if action == "OPEN_SHORT":
+        if sl and current_price >= sl:
+            raw = (entry - sl) / entry
+        elif tp and current_price <= tp:
+            raw = (entry - tp) / entry
+        else:
+            raw = (entry - current_price) / entry
     else:
-        raw = (current_price - entry) / entry
+        if sl and current_price <= sl:
+            raw = (sl - entry) / entry
+        elif tp and current_price >= tp:
+            raw = (tp - entry) / entry
+        else:
+            raw = (current_price - entry) / entry
     return round(raw * size, 8)
 
 
@@ -97,7 +127,11 @@ class ShadowRunner:
         mirrored = self._mirror_recent_decisions(trading_mode=trading_mode, account_id=account_id)
         llm_ran = self._run_llm_candidates(trading_mode=trading_mode, account_id=account_id)
         evaluated = self._evaluate_pending(trading_mode=trading_mode)
-        rolled_back = self._check_canary_rollback(trading_mode=trading_mode, account_id=account_id)
+        from src.services.lab.evolution_controller import EvolutionController
+
+        rolled_back = EvolutionController(self._session, outbox=self._outbox).check_auto_rollback(
+            trading_mode=trading_mode, account_id=account_id,
+        )
         self._session.commit()
         return {
             "mirrored": mirrored, "llm": llm_ran,
@@ -276,6 +310,9 @@ class ShadowRunner:
                     "stop_loss": float(d.stop_loss) if d.stop_loss else None,
                     "take_profit": float(d.take_profit) if d.take_profit else None,
                     "position_size_pct": float(d.position_size_pct) if d.position_size_pct else None,
+                    "market_type": d.market_type or "SPOT",
+                    "asset_class": d.asset_class,
+                    "position_side": "SHORT" if d.action in {"OPEN_SHORT", "CLOSE_SHORT"} else "LONG",
                 }
                 self._session.add(ShadowDecision(
                     shadow_run_id=cand.shadow_run_id,
