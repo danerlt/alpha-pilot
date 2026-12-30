@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from src.common.exception.errors import ServiceException
 from src.common.response.response_code import ErrorCode
 from src.models.account_entity import ParameterVersion
-from src.services.lab.evolution_config import get_state_row, upsert_state
+from src.services.lab.evolution_config import get_state_row, get_thresholds, upsert_state
 from src.services.lab.whitelist import DEFAULT_PARAMS, merge_params, param_changes
 
 
@@ -165,6 +165,12 @@ class ParameterVersionService:
                 "current_live_version_id" if slot == "live" else "current_canary_version_id",
                 None,
             )
+            if slot == "live":
+                thresholds = get_thresholds(self._session, trading_mode)
+                upsert_state(
+                    self._session, trading_mode, "degrade_size_scale_mult",
+                    float(thresholds["degrade_size_scale_mult"]),
+                )
             return None
 
         restored = self.apply(

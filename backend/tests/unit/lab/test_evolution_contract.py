@@ -229,6 +229,137 @@ def test_strategy_weights_scale_position_size():
     assert out.position_size_pct == pytest.approx(0.05)
 
 
+def _promote_to_canary(session, svc, *, params):
+    row = svc.submit(
+        name="canary-weight", description=None, params=params,
+        trading_mode="testnet", user_id=1,
+    )
+    row = svc.start_shadow(candidate_id=row.id, user_id=1, trading_mode="testnet")
+    row.shadow_started_at = datetime.now(tz=timezone.utc) - timedelta(days=15)
+    from src.models.shadow import ShadowDecision, ShadowEvaluation
+    for _ in range(10):
+        sd = ShadowDecision(
+            shadow_run_id=row.shadow_run_id, real_decision_id=None,
+            proposal_json={"symbol": "BTCUSDT", "action": "OPEN_LONG", "entry_price": 100.0},
+        )
+        session.add(sd)
+        session.flush()
+        session.add(ShadowEvaluation(
+            shadow_decision_id=sd.id, shadow_pnl_sim=0.02,
+            evaluated_at=datetime.now(tz=timezone.utc),
+        ))
+    session.commit()
+    return svc.promote(
+        candidate_id=row.id, user_id=9, trading_mode="testnet",
+        canary_scope={"symbols": ["BTCUSDT"]},
+    )
+
+
+def _promote_to_live(session, svc, row):
+    row.canary_started_at = datetime.now(tz=timezone.utc) - timedelta(days=8)
+    now = datetime.now(tz=timezone.utc)
+    for i in range(10):
+        session.add(Trade(
+            account_id=1, trading_mode="testnet", position_id=3000 + i,
+            symbol="BTCUSDT", side="LONG", quantity=0.01,
+            entry_price=100.0, exit_price=102.0, pnl=2.0, pnl_pct=0.02,
+            exit_reason="take_profit", opened_at=now - timedelta(hours=3),
+            closed_at=now - timedelta(minutes=i), holding_seconds=7200,
+            market_type="SPOT", asset_class="CRYPTO", position_side="LONG",
+            parameter_version_id=row.applied_version_id,
+        ))
+    session.commit()
+    return svc.promote(candidate_id=row.id, user_id=9, trading_mode="testnet")
+
+
+def test_canary_strategy_weight_cannot_exceed_cap(session):
+    from src.services.lab.decision_overlay import apply_params_to_proposal
+    from src.services.strategy.proposal import DecisionProposal
+
+    svc = LabService(session)
+    _promote_to_canary(session, svc, params={"strategy_weights": {"ai_trend": 2.0}, "size_scale": 1.0})
+    overlay = resolve_overlay(session, trading_mode="testnet", symbol="BTCUSDT")
+    assert overlay["in_canary_scope"] is True
+    proposal = DecisionProposal(
+        account_id=1, symbol="BTCUSDT", timeframe="1h",
+        action="OPEN_LONG", confidence=0.7, entry_price=100.0,
+        stop_loss=95.0, take_profit=110.0, position_size_pct=0.10,
+        strategy_mode="ai_trend", source="ai_trader",
+    )
+    out = apply_params_to_proposal(proposal, overlay["params"])
+    effective = float(out.position_size_pct) / 0.10
+    assert effective <= 0.2 + 1e-9
+
+
+def test_manual_live_rollback_without_previous_uses_half_size(session):
+    from src.services.lab.evolution_controller import EvolutionController
+
+    svc = LabService(session)
+    row = _promote_to_canary(session, svc, params={"sl_mult": 0.8})
+    row = _promote_to_live(session, svc, row)
+    live = ParameterVersionService(session).current_live("testnet")
+    assert live is not None
+    assert live.previous_version_id is None
+    svc.rollback_version(
+        trading_mode="testnet", slot="live", target_version_id=None,
+        reason="manual first live", user_id=9,
+    )
+    assert ParameterVersionService(session).current_live("testnet") is None
+    overlay = resolve_overlay(session, trading_mode="testnet", symbol="ETHUSDT")
+    assert overlay["params"]["size_scale"] == pytest.approx(0.5)
+    assert EvolutionController(session).is_paused("testnet") is False
+
+
+def test_auto_live_rollback_without_previous_uses_half_size(session):
+    from decimal import Decimal
+
+    from src.models.account import AccountSnapshot
+    from src.models.account_entity import RiskProfile
+    from src.services.lab.evolution_controller import EvolutionController
+
+    session.add(RiskProfile(
+        account_id=1, name="default", version=1, active=True,
+        max_position_size_pct=Decimal("0.20"), max_daily_loss_pct=Decimal("0.03"),
+        max_consecutive_losses=3, max_single_risk_pct=Decimal("0.01"),
+        min_rr_ratio=Decimal("1.50"), sl_atr_min_mult=Decimal("0.50"),
+        sl_atr_max_mult=Decimal("5.00"),
+    ))
+    session.add(AccountSnapshot(
+        account_id=1, trading_mode="testnet",
+        snapshot_at=datetime.now(tz=timezone.utc),
+        total_balance_usdt=10_000, available_balance_usdt=10_000,
+        unrealized_pnl=0, daily_pnl=-250, daily_pnl_pct=-0.025,
+    ))
+    session.commit()
+
+    svc = LabService(session)
+    row = _promote_to_canary(session, svc, params={"sl_mult": 0.8})
+    _promote_to_live(session, svc, row)
+    live = ParameterVersionService(session).current_live("testnet")
+    assert live is not None and live.previous_version_id is None
+    rolled = EvolutionController(session).check_auto_rollback(trading_mode="testnet")
+    session.commit()
+    assert rolled >= 1
+    assert ParameterVersionService(session).current_live("testnet") is None
+    overlay = resolve_overlay(session, trading_mode="testnet", symbol="ETHUSDT")
+    assert overlay["params"]["size_scale"] == pytest.approx(0.5)
+    assert EvolutionController(session).is_paused("testnet") is False
+
+
+def test_canary_rollback_without_previous_clears_canary_only(session):
+    svc = LabService(session)
+    _promote_to_canary(session, svc, params={"sl_mult": 0.8})
+    svc.rollback_version(
+        trading_mode="testnet", slot="canary", target_version_id=None,
+        reason="clear canary", user_id=9,
+    )
+    versions = ParameterVersionService(session)
+    assert versions.current_canary("testnet") is None
+    overlay = resolve_overlay(session, trading_mode="testnet", symbol="BTCUSDT")
+    assert overlay["slot"] in {"live", "default"}
+    assert overlay["params"]["size_scale"] == pytest.approx(1.0)
+
+
 def test_short_shadow_pnl_and_stop_direction():
     base = {
         "action": "OPEN_SHORT", "entry_price": 100.0, "stop_loss": 110.0,

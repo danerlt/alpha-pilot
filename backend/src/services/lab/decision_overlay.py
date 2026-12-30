@@ -32,6 +32,8 @@ def resolve_overlay(session: Session, *, trading_mode: str, symbol: str) -> dict
         params = merge_params(live_params, (canary.new_value_json or {}).get("params") or {})
         cap = float(thresholds["canary_size_scale_cap"])
         params["size_scale"] = min(float(params.get("size_scale") or 1.0), cap)
+        params["in_canary_scope"] = True
+        params["canary_size_scale_cap"] = cap
         return {
             "slot": "canary",
             "version_id": canary.id,
@@ -91,12 +93,16 @@ def apply_params_to_proposal(proposal: DecisionProposal, params: dict) -> Decisi
             data["take_profit"] = round(entry - (entry - tp) * float(tp_mult), 8)
         else:
             data["take_profit"] = round(entry + (tp - entry) * float(tp_mult), 8)
-    if data.get("position_size_pct") and size_scale:
-        data["position_size_pct"] = min(round(float(data["position_size_pct"]) * float(size_scale), 6), 1.0)
+    effective_scale = float(size_scale) if size_scale else 1.0
     weights = params.get("strategy_weights") or {}
     mode = data.get("strategy_mode")
-    if data.get("position_size_pct") and isinstance(weights, dict) and mode in weights:
-        data["position_size_pct"] = min(round(float(data["position_size_pct"]) * float(weights[mode]), 6), 1.0)
+    if isinstance(weights, dict) and mode in weights:
+        effective_scale *= float(weights[mode])
+    if params.get("in_canary_scope"):
+        cap = float(params.get("canary_size_scale_cap") or 0.2)
+        effective_scale = min(effective_scale, cap)
+    if data.get("position_size_pct"):
+        data["position_size_pct"] = min(round(float(data["position_size_pct"]) * effective_scale, 6), 1.0)
 
     if action in {"OPEN_LONG", "OPEN_SHORT"}:
         new_sl = data.get("stop_loss")
