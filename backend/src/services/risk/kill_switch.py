@@ -30,6 +30,8 @@ KILL_SWITCH_KEY = "kill_switch_state"
 ACTIVE = "active"
 PAUSED = "paused"
 CIRCUIT_BREAKER_EVENT_TYPE = "CIRCUIT_BREAKER_TRIGGERED"
+UNREALIZED_PNL_BREAKER_EVENT = "UNREALIZED_PNL_CIRCUIT_BREAKER"
+RECONCILIATION_CRITICAL_EVENT = "RECONCILIATION_CRITICAL"
 
 
 class KillSwitchService:
@@ -71,17 +73,57 @@ class KillSwitchService:
         ).scalars().first()
         return row is not None
 
+    def has_unresolved_unrealized_pnl_breaker(self, *, account_id: int, trading_mode: str) -> bool:
+        row = self._session.execute(
+            select(RiskEvent).where(
+                RiskEvent.account_id == account_id,
+                RiskEvent.trading_mode == trading_mode,
+                RiskEvent.event_type == UNREALIZED_PNL_BREAKER_EVENT,
+                RiskEvent.resolved.is_(False),
+            )
+        ).scalars().first()
+        return row is not None
+
+    def has_unresolved_reconciliation_critical(self, *, account_id: int, trading_mode: str) -> bool:
+        row = self._session.execute(
+            select(RiskEvent).where(
+                RiskEvent.account_id == account_id,
+                RiskEvent.trading_mode == trading_mode,
+                RiskEvent.event_type == RECONCILIATION_CRITICAL_EVENT,
+                RiskEvent.resolved.is_(False),
+            )
+        ).scalars().first()
+        return row is not None
+
+    def has_unprotected_positions(self, *, account_id: int, trading_mode: str) -> bool:
+        from src.common.enums import PositionStatus
+        from src.models.position import Position
+
+        row = self._session.execute(
+            select(Position).where(
+                Position.account_id == account_id,
+                Position.trading_mode == trading_mode,
+                Position.status == PositionStatus.OPEN.value,
+                Position.sl_protection_status == "UNPROTECTED",
+            )
+        ).scalars().first()
+        return row is not None
+
     def should_block_new_trades(
         self, *, account_id: int, trading_mode: str,
     ) -> bool:
         """整合 KillSwitch + 熔断: 任一为真都不开新仓。"""
         if self.is_paused():
             return True
-        return self.has_unresolved_circuit_breaker(
-            account_id=account_id, trading_mode=trading_mode,
-        )
+        if self.has_unresolved_circuit_breaker(account_id=account_id, trading_mode=trading_mode):
+            return True
+        if self.has_unresolved_unrealized_pnl_breaker(account_id=account_id, trading_mode=trading_mode):
+            return True
+        if self.has_unresolved_reconciliation_critical(account_id=account_id, trading_mode=trading_mode):
+            return True
+        return self.has_unprotected_positions(account_id=account_id, trading_mode=trading_mode)
 
-    def pause(self, *, operator_user_id: int, reason: str) -> None:
+    def pause(self, *, operator_user_id: int | None = None, reason: str) -> None:
         self._set(PAUSED)
         self._audit("kill_switch_pause", operator_user_id, reason, before=ACTIVE, after=PAUSED)
         self._session.flush()
@@ -103,15 +145,16 @@ class KillSwitchService:
         self._session.flush()
 
     def _audit(
-        self, action: str, operator_user_id: int, reason: str,
+        self, action: str, operator_user_id: int | None, reason: str,
         before: str, after: str,
     ) -> None:
+        actor = "system" if operator_user_id is None else "human"
         self._session.add(AuditLog(
             account_id=1,  # global (single-account V0.1)
             user_id=operator_user_id,
             action=action,
             resource_type="kill_switch",
             resource_id=KILL_SWITCH_KEY,
-            before_json={"state": before, "reason": reason},
-            after_json={"state": after, "reason": reason},
+            before_json={"state": before, "reason": reason, "actor": actor},
+            after_json={"state": after, "reason": reason, "actor": actor},
         ))

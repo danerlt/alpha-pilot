@@ -308,8 +308,25 @@ class OrderExecutor:
         trading_mode: str,
         trace_id: str | None = None,
         quantity: float | None = None,
+        skip_sl_hooks: bool = False,
     ) -> Trade | None:
         """市价平仓 (支持部分平仓)。返回写入的 Trade 记录, 失败或未成交返回 None。"""
+        from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+
+        if position.status != PositionStatus.OPEN.value:
+            return None
+        sl_svc = ProtectiveStopLossService(self._session, self._adapter)
+        market_type_early = position.market_type or MarketType.SPOT.value
+        if not skip_sl_hooks and market_type_early == MarketType.SPOT.value:
+            sl_svc.prepare_spot_close(position)
+            if position.status != PositionStatus.OPEN.value:
+                return (
+                    self._session.query(Trade)
+                    .filter(Trade.position_id == position.id)
+                    .order_by(Trade.id.desc())
+                    .first()
+                )
+
         side_label = position.position_side or position.side or "LONG"
         close_side = "SELL" if side_label == "LONG" else "BUY"
         intent = "CLOSE_LONG" if side_label == "LONG" else "CLOSE_SHORT"
@@ -362,20 +379,28 @@ class OrderExecutor:
                 trading_mode=trading_mode, trace_id=trace_id, aggregate_type="order",
                 event=OrderFailed(order_id=order_row.id, reason=str(e)[:200]),
             )
+            if not skip_sl_hooks:
+                sl_svc.after_close_attempt(position, fully_closed=False, close_failed=True)
             return None
 
         fallback_price = float(position.current_price or position.entry_price)
         self._apply_exchange_result(order_row, result, current_price=fallback_price)
         filled_qty = float(order_row.filled_quantity or 0)
         if filled_qty <= 0:
+            if not skip_sl_hooks:
+                sl_svc.after_close_attempt(position, fully_closed=False, close_failed=True)
             return None
 
-        return self._apply_close_fill(
+        trade = self._apply_close_fill(
             position=position, order_row=order_row, filled_qty=filled_qty,
             exit_price=float(order_row.avg_fill_price or fallback_price),
             reason=reason, decision_id=decision_id, account_id=account_id,
             trading_mode=trading_mode, trace_id=trace_id,
         )
+        if not skip_sl_hooks:
+            fully = position.status != PositionStatus.OPEN.value
+            sl_svc.after_close_attempt(position, fully_closed=fully, close_failed=not fully)
+        return trade
 
     def reconcile_open_orders(self, *, trading_mode: str, account_id: int = 1) -> int:
         """同步当前 trading_mode 下未完成订单, 按实际成交更新持仓。"""
@@ -578,6 +603,8 @@ class OrderExecutor:
                 position_side=position_side,
                 mark_price=fill_price if is_futures(market_type) else None,
                 parameter_version_id=order_row.parameter_version_id,
+                price_updated_at=datetime.now(tz=timezone.utc),
+                sl_protection_status="PENDING",
             )
             self._session.add(existing)
             self._session.flush()
@@ -598,7 +625,15 @@ class OrderExecutor:
             self._session.flush()
 
         order_row.position_id = existing.id
+        existing.price_updated_at = datetime.now(tz=timezone.utc)
         self._session.flush()
+        try:
+            from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+            ProtectiveStopLossService(self._session, self._adapter).ensure_stop_loss(existing, replace=not created)
+        except Exception:
+            logger.exception("ensure_stop_loss failed position_id=%s", existing.id)
+            existing.sl_protection_status = "UNPROTECTED"
+            self._session.flush()
         if created:
             self._publish_outbox(
                 aggregate_id=existing.id, account_id=account_id,

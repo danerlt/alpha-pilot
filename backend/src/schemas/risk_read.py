@@ -21,6 +21,10 @@ class RiskStateOut(BaseModel):
     day_loss_pct: float
     positions_pct: float
     regime: str | None = None
+    unrealized_loss_pct: float = 0.0
+    equity_drawdown_pct: float = 0.0
+    reconciliation_blocked: bool = False
+    unprotected_positions_count: int = 0
 
 
 class RiskLimitsOut(BaseModel):
@@ -41,6 +45,10 @@ class RiskLimitsOut(BaseModel):
     max_futures_margin_pct: float | None = None
     max_futures_gross_exposure_pct: float | None = None
     funding_rate_open_block: float | None = None
+    max_futures_isolated_unrealized_loss_pct: float | None = None
+    max_spot_unrealized_loss_pct: float | None = None
+    max_total_unrealized_loss_pct: float | None = None
+    max_total_equity_drawdown_pct: float | None = None
 
 
 class RiskLimitsUpdate(BaseModel):

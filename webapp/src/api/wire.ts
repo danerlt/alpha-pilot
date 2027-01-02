@@ -276,6 +276,10 @@ export function fromWireRiskState(w: WireRiskState): RiskState {
     dayLossPct: w.day_loss_pct,
     positionsPct: w.positions_pct,
     regime: asRegime(w.regime),
+    unrealizedLossPct: w.unrealized_loss_pct ?? 0,
+    equityDrawdownPct: w.equity_drawdown_pct ?? 0,
+    reconciliationBlocked: Boolean(w.reconciliation_blocked),
+    unprotectedPositionsCount: w.unprotected_positions_count ?? 0,
   };
 }
 
@@ -340,6 +344,12 @@ export function fromWirePosition(w: WirePosition): Position {
       w.close_reason === "SUSPENSION" || w.close_reason === "SPLIT" || w.close_reason === "DELIST"
         ? w.close_reason
         : null,
+    slOrderId: w.sl_order_id ?? null,
+    slExchangeOrderId: w.sl_exchange_order_id ?? null,
+    slProtectionStatus: w.sl_protection_status ?? "PENDING",
+    slLastError: w.sl_last_error ?? null,
+    slSyncedAt: w.sl_synced_at ?? null,
+    priceUpdatedAt: w.price_updated_at ?? null,
   };
 }
 
@@ -547,6 +557,10 @@ export function fromWireRiskLimitsRaw(w: WireRiskLimits): RiskLimits {
     marginModeDefault: asMarginMode(w.margin_mode_default),
     maxFuturesMarginPct: w.max_futures_margin_pct ?? null,
     maxFuturesGrossExposurePct: w.max_futures_gross_exposure_pct ?? null,
+    maxFuturesIsolatedUnrealizedLossPct: w.max_futures_isolated_unrealized_loss_pct ?? null,
+    maxSpotUnrealizedLossPct: w.max_spot_unrealized_loss_pct ?? null,
+    maxTotalUnrealizedLossPct: w.max_total_unrealized_loss_pct ?? null,
+    maxTotalEquityDrawdownPct: w.max_total_equity_drawdown_pct ?? null,
   };
 }
 

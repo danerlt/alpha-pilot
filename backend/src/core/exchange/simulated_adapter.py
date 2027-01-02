@@ -6,8 +6,11 @@ from typing import Literal
 from uuid import uuid4
 
 from src.core.exchange.adapter import ExchangeAdapter
+from src.core.exchange.retry import PermanentExchangeError
 from src.core.exchange.types import (
     ExchangeFilters,
+    ExchangeFuturesPosition,
+    ExchangeSpotBalance,
     FundingIncome,
     FuturesMetrics,
     FuturesWallet,
@@ -17,6 +20,8 @@ from src.core.exchange.types import (
     Ticker,
     Ticker24h,
 )
+
+_STOP_TYPES = {"STOP_MARKET", "STOP_LOSS_LIMIT", "TAKE_PROFIT_MARKET"}
 
 
 class SimulatedAdapter(ExchangeAdapter):
@@ -59,6 +64,19 @@ class SimulatedAdapter(ExchangeAdapter):
         self.fail_set_margin = fail_set_margin
         self.fail_set_leverage = fail_set_leverage
         self._funding_income = funding_income or []
+        self.spot_balances: dict[str, ExchangeSpotBalance] = {
+            "USDT": ExchangeSpotBalance(asset="USDT", free=spot_balance, locked=0.0, total=spot_balance),
+            "BTC": ExchangeSpotBalance(asset="BTC", free=0.0, locked=0.0, total=0.0),
+            "ETH": ExchangeSpotBalance(asset="ETH", free=0.0, locked=0.0, total=0.0),
+        }
+        self.futures_positions: list[ExchangeFuturesPosition] = []
+        self.permissions = {"read": True, "trade": True, "withdraw": False, "futures": True}
+        self.fail_list_open_orders = False
+        self.fail_spot_balances = False
+        self.fail_futures_positions = False
+        self.unsupported_stop_loss_limit = False
+        self.hedge_mode = False
+        self._client_index: dict[str, str] = {}
 
     @property
     def trading_mode(self) -> Literal["testnet", "mainnet"]:
@@ -85,23 +103,21 @@ class SimulatedAdapter(ExchangeAdapter):
         px = self._price(symbol)
         return FuturesMetrics(symbol=symbol, mark_price=px, index_price=px, funding_rate=self.funding_rate, next_funding_time=datetime.now(timezone.utc), open_interest=1000.0)
 
-    def submit_order(self, request: OrderRequest) -> OrderResult:
+    def submit_order(self, request: OrderRequest, *, retry_on_transient: bool = True) -> OrderResult:
         self.submit_calls.append(request)
         if self.fail_next_submit:
             self.fail_next_submit = False
-            from src.core.exchange.retry import PermanentExchangeError
             raise PermanentExchangeError("simulated submit failure")
-        if request.reduce_only and request.symbol in self.fail_close_symbols:
-            from src.core.exchange.retry import PermanentExchangeError
+        if request.symbol in self.fail_close_symbols and (request.reduce_only or request.side == "SELL"):
             raise PermanentExchangeError("simulated close failure")
         key = (request.symbol, request.market_type)
         if self.tradable.get(key) is False:
-            from src.core.exchange.retry import PermanentExchangeError
             raise PermanentExchangeError("symbol not tradable")
+        if request.order_type == "STOP_LOSS_LIMIT" and self.unsupported_stop_loss_limit:
+            raise PermanentExchangeError("STOP_LOSS_LIMIT order type is not supported")
 
         status = self.fill_mode
-        if request.order_type == "LIMIT" and self.fill_mode == "FILLED":
-            # 限价默认挂单, 除非测试显式要求立即成交以外的模式
+        if request.order_type in {"LIMIT", *_STOP_TYPES} and self.fill_mode == "FILLED":
             status = "NEW"
         filled = 0.0
         avg = None
@@ -117,9 +133,56 @@ class SimulatedAdapter(ExchangeAdapter):
             order_type=request.order_type, status=status,  # type: ignore[arg-type]
             requested_quantity=request.quantity, filled_quantity=filled,
             avg_fill_price=avg, client_order_id=request.client_order_id,
+            market_type=request.market_type, stop_price=request.stop_price,
+            reduce_only=request.reduce_only, close_position=request.close_position,
+            working_type=request.working_type, position_side=request.position_side,
+            price=request.price,
         )
         self.orders[oid] = result
+        if request.client_order_id:
+            self._client_index[request.client_order_id] = oid
+        if request.market_type == "SPOT" and request.order_type == "STOP_LOSS_LIMIT" and request.side == "SELL":
+            self._lock_spot(request.symbol, request.quantity)
+        if status == "FILLED":
+            self._apply_fill_balances(request, filled)
         return result
+
+    def _base_asset(self, symbol: str) -> str:
+        return symbol.replace("USDT", "")
+
+    def _lock_spot(self, symbol: str, qty: float) -> None:
+        asset = self._base_asset(symbol)
+        bal = self.spot_balances.get(asset) or ExchangeSpotBalance(asset=asset, free=0.0, locked=0.0, total=0.0)
+        free = max(0.0, bal.free - qty)
+        locked = bal.locked + qty
+        self.spot_balances[asset] = ExchangeSpotBalance(asset=asset, free=free, locked=locked, total=free + locked)
+
+    def _unlock_spot(self, symbol: str, qty: float) -> None:
+        asset = self._base_asset(symbol)
+        bal = self.spot_balances.get(asset) or ExchangeSpotBalance(asset=asset, free=0.0, locked=0.0, total=0.0)
+        locked = max(0.0, bal.locked - qty)
+        free = bal.free + min(qty, bal.locked)
+        self.spot_balances[asset] = ExchangeSpotBalance(asset=asset, free=free, locked=locked, total=free + locked)
+
+    def _apply_fill_balances(self, request: OrderRequest, filled: float) -> None:
+        if request.market_type != "SPOT":
+            return
+        asset = self._base_asset(request.symbol)
+        bal = self.spot_balances.get(asset) or ExchangeSpotBalance(asset=asset, free=0.0, locked=0.0, total=0.0)
+        usdt = self.spot_balances["USDT"]
+        px = request.price or self._price(request.symbol)
+        if request.side == "BUY":
+            cost = filled * px
+            self.spot_balances["USDT"] = ExchangeSpotBalance(asset="USDT", free=max(0.0, usdt.free - cost), locked=usdt.locked, total=max(0.0, usdt.total - cost))
+            self.spot_balances[asset] = ExchangeSpotBalance(asset=asset, free=bal.free + filled, locked=bal.locked, total=bal.total + filled)
+        else:
+            locked_used = min(bal.locked, filled)
+            free_used = filled - locked_used
+            new_locked = bal.locked - locked_used
+            new_free = max(0.0, bal.free - free_used)
+            self.spot_balances[asset] = ExchangeSpotBalance(asset=asset, free=new_free, locked=new_locked, total=new_free + new_locked)
+            proceeds = filled * px
+            self.spot_balances["USDT"] = ExchangeSpotBalance(asset="USDT", free=usdt.free + proceeds, locked=usdt.locked, total=usdt.total + proceeds)
 
     def fill_order(self, exchange_order_id: str, *, quantity: float | None = None) -> OrderResult:
         order = self.orders[exchange_order_id]
@@ -135,17 +198,48 @@ class SimulatedAdapter(ExchangeAdapter):
     def get_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
         return self.orders[exchange_order_id]
 
+    def get_order_by_client_id(self, symbol: str, client_order_id: str, *, market_type: str = "SPOT") -> OrderResult | None:
+        oid = self._client_index.get(client_order_id)
+        if oid is None:
+            return None
+        return self.orders.get(oid)
+
     def cancel_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
         order = self.orders[exchange_order_id]
         if order.status == "FILLED":
             return order
+        remaining = max(0.0, float(order.requested_quantity) - float(order.filled_quantity or 0))
+        if order.market_type == "SPOT" and order.order_type == "STOP_LOSS_LIMIT":
+            self._unlock_spot(order.symbol, remaining)
         updated = order.model_copy(update={"status": "CANCELED"})
         self.orders[exchange_order_id] = updated
         self.cancelled.append(exchange_order_id)
         return updated
 
     def get_balance(self, asset: str) -> float:
-        return self._spot_balance if asset == "USDT" else 0.0
+        if asset == "USDT":
+            return float(self.spot_balances["USDT"].free)
+        bal = self.spot_balances.get(asset)
+        return float(bal.free) if bal else 0.0
+
+    def get_spot_balances(self, assets: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeSpotBalance]:
+        if self.fail_spot_balances:
+            if raise_on_error:
+                raise PermanentExchangeError("simulated spot balances failure")
+            return []
+        wanted = assets or ["BTC", "ETH", "USDT"]
+        return [self.spot_balances[a] for a in wanted if a in self.spot_balances]
+
+    def get_futures_positions(self, symbols: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeFuturesPosition]:
+        if self.fail_futures_positions:
+            if raise_on_error:
+                raise PermanentExchangeError("simulated futures positions failure")
+            return []
+        wanted = set(symbols or ["BTCUSDT", "ETHUSDT"])
+        return [p for p in self.futures_positions if p.symbol in wanted and p.quantity > 0]
+
+    def get_account_permissions(self, *, raise_on_error: bool = False) -> dict | None:
+        return dict(self.permissions)
 
     def get_exchange_filters(self, symbol: str, *, market_type: str = "SPOT") -> ExchangeFilters | None:
         if self.filters_unavailable:
@@ -178,5 +272,12 @@ class SimulatedAdapter(ExchangeAdapter):
     def get_funding_income(self, symbol: str | None = None) -> list[FundingIncome]:
         return list(self._funding_income)
 
-    def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
-        return [o for o in self.orders.values() if o.status in {"NEW", "PARTIALLY_FILLED"}]
+    def list_open_orders(self, *, market_type: str = "SPOT", raise_on_error: bool = False) -> list[OrderResult]:
+        if self.fail_list_open_orders:
+            if raise_on_error:
+                raise PermanentExchangeError("simulated list_open_orders failure")
+            return []
+        return [o for o in self.orders.values() if o.status in {"NEW", "PARTIALLY_FILLED"} and (o.market_type or "SPOT") == market_type]
+
+    def is_hedge_mode(self) -> bool:
+        return self.hedge_mode

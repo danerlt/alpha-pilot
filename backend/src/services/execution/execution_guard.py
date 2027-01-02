@@ -379,8 +379,8 @@ class ExecutionGuard:
             else:
                 side = "SHORT" if proposal.action == "OPEN_SHORT" else "LONG"
                 liq = estimate_liquidation_price(entry=entry, leverage=lev, side=side)
-                if not stop_loss_before_liquidation(side=side, stop_loss=sl, liquidation_price=liq):
-                    results.append(GuardCheckResult("liq_vs_sl", False, f"止损 {sl} 未在预估强平价 {liq:.4f} 之前"))
+                if not stop_loss_before_liquidation(side=side, stop_loss=sl, liquidation_price=liq, mark_price=entry):
+                    results.append(GuardCheckResult("liq_vs_sl", False, f"止损 {sl} 未满足预估强平价 {liq:.4f} 的 0.5% 缓冲"))
                 else:
                     results.append(GuardCheckResult("liq_vs_sl", True, f"sl={sl} liq={liq:.4f}"))
             threshold = float(getattr(p, "funding_rate_open_block", 0.001) or 0.001)
@@ -458,6 +458,45 @@ class ExecutionGuard:
             results.append(GuardCheckResult(
                 "strategy_enabled", True, f"mode={proposal.strategy_mode}",
             ))
+
+        if is_open:
+            from src.services.risk.kill_switch import KillSwitchService
+            ks = KillSwitchService(self._session)
+            if ks.has_unresolved_reconciliation_critical(account_id=proposal.account_id, trading_mode=trading_mode):
+                results.append(GuardCheckResult("reconciliation_status", False, "持仓对账存在未解除严重差异，禁开新仓"))
+            else:
+                results.append(GuardCheckResult("reconciliation_status", True, "reconciliation_ok"))
+            if ks.has_unprotected_positions(account_id=proposal.account_id, trading_mode=trading_mode):
+                results.append(GuardCheckResult("unprotected_positions", False, "保护性止损单缺失或挂单失败，禁开新仓"))
+            else:
+                results.append(GuardCheckResult("unprotected_positions", True, "all_protected"))
+            if ks.has_unresolved_unrealized_pnl_breaker(account_id=proposal.account_id, trading_mode=trading_mode):
+                results.append(GuardCheckResult("unrealized_pnl_breaker", False, "未实现盈亏触发硬风控熔断"))
+            else:
+                results.append(GuardCheckResult("unrealized_pnl_breaker", True, "upnl_ok"))
+            stale = False
+            opens = self._session.execute(
+                select(Position).where(
+                    Position.account_id == proposal.account_id,
+                    Position.trading_mode == trading_mode,
+                    Position.status == PositionStatus.OPEN.value,
+                )
+            ).scalars().all()
+            now = datetime.now(tz=timezone.utc)
+            for op in opens:
+                ts = op.price_updated_at
+                if ts is None or (now - (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc))).total_seconds() > 120:
+                    stale = True
+                    break
+            if stale and opens:
+                results.append(GuardCheckResult("market_data_freshness", False, "行情缺失或超过 120s，拒绝开新仓"))
+            else:
+                results.append(GuardCheckResult("market_data_freshness", True, "fresh_or_flat"))
+        else:
+            results.append(GuardCheckResult("reconciliation_status", True, "n/a (close order)"))
+            results.append(GuardCheckResult("unprotected_positions", True, "n/a (close order)"))
+            results.append(GuardCheckResult("unrealized_pnl_breaker", True, "n/a (close order)"))
+            results.append(GuardCheckResult("market_data_freshness", True, "n/a (close order)"))
 
         return results
 

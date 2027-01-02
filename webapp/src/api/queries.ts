@@ -13,8 +13,10 @@ import {
   labApi,
   marketApi,
   ordersApi,
+  onboardingApi,
   performanceApi,
   positionsApi,
+  reconciliationApi,
   riskApi,
   settingsApi,
   strategyApi,
@@ -25,6 +27,18 @@ import type { AttributionDim, MarketType } from "./types";
 
 export const useRiskState = () =>
   useQuery({ queryKey: qk.risk, queryFn: riskApi.state });
+
+export const useOnboardingSummary = () =>
+  useQuery({ queryKey: qk.onboardingSummary, queryFn: onboardingApi.summary });
+
+export const useOnboardingStatus = () =>
+  useQuery({ queryKey: qk.onboardingStatus, queryFn: onboardingApi.status });
+
+export const useReconciliationRuns = () =>
+  useQuery({ queryKey: qk.reconciliationRuns, queryFn: reconciliationApi.list });
+
+export const useUnrealizedPnl = () =>
+  useQuery({ queryKey: qk.unrealizedPnl, queryFn: riskApi.unrealizedPnl });
 
 export const useAccount = () =>
   useQuery({ queryKey: qk.account, queryFn: accountApi.overview });

@@ -18,10 +18,12 @@ from src.models.funding_payment import FundingPayment
 from src.models.indicator import IndicatorSnapshot
 from src.models.lab_backtest_run import LabBacktestRun
 from src.models.lab_candidate import LabCandidate
+from src.models.onboarding_state import OnboardingState
 from src.models.ops_diagnosis import OpsDiagnosis
 from src.models.order import Order
 from src.models.position import Position
 from src.models.prompt import PromptTemplate, ProposalDraft
+from src.models.reconciliation import ReconciliationItem, ReconciliationRun
 from src.models.regime import RegimeSnapshot
 from src.models.report import DailyReport
 from src.models.risk_event import RiskEvent
@@ -68,8 +70,11 @@ __all__ = [
     "FactorSnapshot",
     "FundingPayment",
     "IndicatorSnapshot",
+    "OnboardingState",
     "OpsDiagnosis",
     "Order",
+    "ReconciliationItem",
+    "ReconciliationRun",
     "ParameterVersion",
     "Position",
     "PromptTemplate",

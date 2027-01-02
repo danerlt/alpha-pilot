@@ -21,6 +21,7 @@ from src.controllers.api.v1.lab.lab import router as _lab_router
 
 # ── market 域 (handoff P2) ─────────────────────────────────────────────
 from src.controllers.api.v1.market.market import router as _market_router
+from src.controllers.api.v1.risk.reconciliation import router as _reconciliation_router
 
 # ── risk 域 ────────────────────────────────────────────────────────────
 from src.controllers.api.v1.risk.risk_events import router as _risk_router
@@ -39,6 +40,7 @@ from src.controllers.api.v1.system.admin import router as _admin_router
 from src.controllers.api.v1.system.auth import router as _auth_router
 from src.controllers.api.v1.system.engine import router as _engine_router
 from src.controllers.api.v1.system.health import router as _health_router
+from src.controllers.api.v1.system.onboarding import router as _onboarding_router
 from src.controllers.api.v1.system.runtime_config import router as _runtime_config_router
 from src.controllers.api.v1.system.settings import router as _settings_router
 from src.controllers.api.v1.system.tasks import router as _tasks_router
@@ -72,5 +74,7 @@ router.include_router(_risk_state_router)
 router.include_router(_agent_router)
 router.include_router(_settings_router)
 router.include_router(_lab_router)
+router.include_router(_onboarding_router)
+router.include_router(_reconciliation_router)
 router.include_router(_performance_router)
 router.include_router(_strategies_router)

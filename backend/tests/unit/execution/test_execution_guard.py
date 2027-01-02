@@ -336,6 +336,8 @@ def test_evaluate_returns_all_checks_for_open_long(session, profile):
         "leverage_cap", "margin_mode", "liq_vs_sl", "funding_rate",
         "futures_margin", "futures_exposure",
         "chaotic_regime", "review", "strategy_enabled",
+        "reconciliation_status", "unprotected_positions",
+        "unrealized_pnl_breaker", "market_data_freshness",
     ]
     assert all(r.passed for r in results)
 
@@ -355,7 +357,7 @@ def test_evaluate_does_not_short_circuit(session, profile):
     daily = next(r for r in results if r.check == "daily_loss")
     assert daily.passed is False
     assert daily.severity == "REJECT"
-    assert len(results) == 21
+    assert len(results) == 25
 
 
 def test_evaluate_chaotic_is_degrade_severity(session, profile):

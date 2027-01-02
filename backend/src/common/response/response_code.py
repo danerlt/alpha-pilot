@@ -47,6 +47,10 @@ class ErrorCode(Enum):
     ORDER_NOT_CANCELLABLE = ("600018", "订单不可撤销")
     HARD_LIMIT_CONFIRM_REQUIRED = ("600019", "硬风控修改缺少确认")
     DELIVERY_NOT_ENABLED = ("600020", "交割能力未启用")
+    RECONCILIATION_BLOCKED = ("600021", "持仓对账存在未解除严重差异，禁开新仓")
+    UNREALIZED_PNL_BREAKER = ("600022", "未实现盈亏触发硬风控熔断")
+    PROTECTIVE_SL_UNPROTECTED = ("600023", "保护性止损单缺失或挂单失败，禁开新仓")
+    ONBOARDING_CONFIRM_REQUIRED = ("600024", "首次启动确认缺少显式确认口令")
 
     @property
     def code(self) -> str:

@@ -191,7 +191,7 @@ def test_place_order_buy_writes_order_and_position(session):
 
     from src.models.order import Order
 
-    order = session.execute(_select(Order)).scalars().one()
+    order = session.execute(_select(Order).where(Order.is_protective_sl.is_(False))).scalars().one()
     assert order.ai_decision_id is None
     assert order.side == "BUY"
     # 审计行
@@ -209,7 +209,7 @@ def test_place_order_idempotent_same_client_order_id(session):
 
     from src.models.order import Order
 
-    assert len(session.execute(_select(Order)).scalars().all()) == 1
+    assert len(session.execute(_select(Order).where(Order.is_protective_sl.is_(False))).scalars().all()) == 1
 
 
 def test_place_order_rejected_writes_nothing(session):
@@ -349,7 +349,7 @@ def test_place_order_soft_override_places_and_audited(session):
         _buy(tp=50_050.0, client_order_id="s1", override_checks=["rr_ratio"]),
     )
     assert out["order_id"] is not None
-    assert len(session.execute(_select(Order)).scalars().all()) == 1
+    assert len(session.execute(_select(Order).where(Order.is_protective_sl.is_(False))).scalars().all()) == 1
     log = next(
         row for row in session.execute(_select(AuditLog)).scalars().all()
         if row.action == "manual_order_override"
@@ -416,7 +416,7 @@ def test_place_order_override_idempotent_same_client_order_id(session):
         session, _buy(tp=50_050.0, client_order_id="idem", override_checks=["rr_ratio"]),
     )
     assert out1["order_id"] == out2["order_id"]
-    assert len(session.execute(_select(Order)).scalars().all()) == 1
+    assert len(session.execute(_select(Order).where(Order.is_protective_sl.is_(False))).scalars().all()) == 1
 
 
 # ── update_sltp (handoff P2 Task 7) ─────────────────────────────────────

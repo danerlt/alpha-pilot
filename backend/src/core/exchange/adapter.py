@@ -6,6 +6,8 @@ from typing import Literal
 
 from src.core.exchange.types import (
     ExchangeFilters,
+    ExchangeFuturesPosition,
+    ExchangeSpotBalance,
     FundingIncome,
     FuturesMetrics,
     FuturesWallet,
@@ -39,7 +41,7 @@ class ExchangeAdapter(ABC):
     ) -> list[Kline]: ...
 
     @abstractmethod
-    def submit_order(self, request: OrderRequest) -> OrderResult: ...
+    def submit_order(self, request: OrderRequest, *, retry_on_transient: bool = True) -> OrderResult: ...
 
     @abstractmethod
     def get_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult: ...
@@ -85,5 +87,17 @@ class ExchangeAdapter(ABC):
     def get_funding_income(self, symbol: str | None = None) -> list[FundingIncome]:
         return []
 
-    def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
+    def list_open_orders(self, *, market_type: str = "SPOT", raise_on_error: bool = False) -> list[OrderResult]:
         return []
+
+    def get_spot_balances(self, assets: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeSpotBalance]:
+        return []
+
+    def get_futures_positions(self, symbols: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeFuturesPosition]:
+        return []
+
+    def get_order_by_client_id(self, symbol: str, client_order_id: str, *, market_type: str = "SPOT") -> OrderResult | None:
+        return None
+
+    def is_hedge_mode(self) -> bool:
+        return False

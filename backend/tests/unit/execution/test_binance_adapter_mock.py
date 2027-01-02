@@ -134,7 +134,7 @@ def test_permissions_mainnet_reads_api_key_restrictions():
     }
     a = _adapter_mode(mc, "mainnet")
     perms = a.get_account_permissions()
-    assert perms == {"read": True, "trade": True, "withdraw": False}
+    assert perms == {"read": True, "trade": True, "withdraw": False, "futures": False}
     mc.get_account_api_permissions.assert_called_once()
     mc.get_account.assert_not_called()
 
@@ -153,7 +153,7 @@ def test_permissions_testnet_never_reports_withdraw_from_account_state():
     mc = MagicMock()
     mc.get_account.return_value = {"canTrade": True, "canWithdraw": True}
     a = _adapter_mode(mc, "testnet")
-    assert a.get_account_permissions() == {"read": True, "trade": True, "withdraw": False}
+    assert a.get_account_permissions() == {"read": True, "trade": True, "withdraw": False, "futures": True}
     mc.get_account_api_permissions.assert_not_called()
 
 

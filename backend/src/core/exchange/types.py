@@ -56,15 +56,19 @@ class FuturesMetrics(BaseModel):
 class OrderRequest(BaseModel):
     symbol: str
     side: Literal["BUY", "SELL"]
-    order_type: Literal["MARKET", "LIMIT"]
+    order_type: Literal["MARKET", "LIMIT", "STOP_MARKET", "STOP_LOSS_LIMIT", "TAKE_PROFIT_MARKET"]
     quantity: float
-    price: float | None = None  # required for LIMIT
+    price: float | None = None  # required for LIMIT / STOP_LOSS_LIMIT
     client_order_id: str | None = None  # trace_id carrier for idempotency
     market_type: Literal["SPOT", "USDM_PERP", "USDM_DELIVERY"] = "SPOT"
     reduce_only: bool = False
     position_side: Literal["LONG", "SHORT"] | None = None
     leverage: float | None = None
     margin_mode: Literal["ISOLATED", "CROSS"] | None = None
+    stop_price: float | None = None
+    time_in_force: str | None = None
+    working_type: str | None = None
+    close_position: bool = False
 
 
 class ExchangeFilters(BaseModel):
@@ -92,11 +96,31 @@ class FundingIncome(BaseModel):
     funding_time: datetime
 
 
+class ExchangeSpotBalance(BaseModel):
+    asset: str
+    free: float
+    locked: float
+    total: float
+
+
+class ExchangeFuturesPosition(BaseModel):
+    symbol: str
+    position_side: Literal["LONG", "SHORT"]
+    quantity: float
+    entry_price: float
+    mark_price: float
+    unrealized_pnl: float
+    leverage: float
+    margin_mode: Literal["ISOLATED", "CROSS"]
+    isolated_margin: float
+    liquidation_price: float
+
+
 class OrderResult(BaseModel):
     exchange_order_id: str
     symbol: str
     side: Literal["BUY", "SELL"]
-    order_type: Literal["MARKET", "LIMIT"]
+    order_type: Literal["MARKET", "LIMIT", "STOP_MARKET", "STOP_LOSS_LIMIT", "TAKE_PROFIT_MARKET"]
     status: Literal["NEW", "FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"]
     requested_quantity: float
     filled_quantity: float
@@ -104,3 +128,10 @@ class OrderResult(BaseModel):
     client_order_id: str | None = None
     submitted_at: datetime | None = None
     filled_at: datetime | None = None
+    market_type: Literal["SPOT", "USDM_PERP", "USDM_DELIVERY"] = "SPOT"
+    stop_price: float | None = None
+    reduce_only: bool = False
+    close_position: bool = False
+    working_type: str | None = None
+    position_side: Literal["LONG", "SHORT"] | None = None
+    price: float | None = None

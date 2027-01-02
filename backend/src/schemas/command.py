@@ -45,6 +45,7 @@ class ResumeCreate(BaseModel):
 class ResolveBreakerCreate(BaseModel):
     """POST /api/commands/resolve-breaker/{id} 入参."""
     reason: str
+    confirmation: str | None = None
 
 
 class PauseCreate(BaseModel):

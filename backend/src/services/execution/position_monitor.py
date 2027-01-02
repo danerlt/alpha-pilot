@@ -87,6 +87,7 @@ class PositionMonitor:
                 logger.exception("ticker fetch failed for %s", pos.symbol)
                 continue
             pos.current_price = price
+            pos.price_updated_at = datetime.now(tz=timezone.utc)
             entry = float(pos.entry_price)
             qty = float(pos.quantity)
             side = pos.position_side or pos.side or "LONG"
@@ -108,7 +109,17 @@ class PositionMonitor:
             )
         self._session.flush()
 
-        # 2. 止损检查
+        from src.services.execution.protective_stop_loss import (
+            ProtectiveStopLossService,
+            protective_close_trace_id,
+        )
+        from src.services.risk.unrealized_pnl import UnrealizedPnlRiskService
+
+        sl_svc = ProtectiveStopLossService(self._session, self._adapter)
+        upnl = UnrealizedPnlRiskService(self._session, self._adapter)
+        upnl.monitor_and_act(account_id=account_id, trading_mode=trading_mode)
+
+        # 2. 止损检查：按 sl_protection_status 三分支协同
         for pos in positions:
             if pos.status != PositionStatus.OPEN.value:
                 continue  # 上一轮可能已被平
@@ -117,7 +128,50 @@ class PositionMonitor:
                 continue
             sl = float(pos.stop_loss)
             side = pos.position_side or pos.side or "LONG"
+            status = pos.sl_protection_status or "PENDING"
+            market_type = pos.market_type or "SPOT"
             hit = (cur <= sl) if side == "LONG" else (cur >= sl)
+
+            if status in {"UNPROTECTED", "PENDING", "SYNCING"}:
+                if not hit:
+                    try:
+                        sl_svc.ensure_stop_loss(pos)
+                    except Exception:
+                        logger.exception("auto rehang SL failed position_id=%s", pos.id)
+                    status = pos.sl_protection_status or status
+                    if status == "UNPROTECTED":
+                        self._bump_unprotected_and_maybe_close(pos, account_id, trading_mode, out)
+                        continue
+                else:
+                    status = "UNPROTECTED"
+
+            if status in {"DEGRADED_LOCAL", "UNPROTECTED"}:
+                if hit:
+                    self._record_risk_event(
+                        account_id, trading_mode, pos.id, pos.symbol,
+                        "STOP_LOSS_HIT",
+                        f"price={cur:.4f} sl={sl:.4f} side={side}",
+                    )
+                    self._executor.close_position(
+                        position=pos, reason="stop_loss",
+                        decision_id=None,
+                        account_id=account_id, trading_mode=trading_mode,
+                        trace_id=protective_close_trace_id(pos.id),
+                    )
+                    out.stop_loss_closed.append(pos.id)
+                continue
+
+            if status == "PROTECTED" and market_type != "SPOT":
+                if not hit:
+                    self._reset_spot_breach(pos)
+                    continue
+                self._handle_protected_futures(pos, cur, sl, side, account_id, trading_mode, out)
+                continue
+
+            if status == "PROTECTED" and market_type == "SPOT":
+                self._handle_protected_spot(pos, cur, sl, account_id, trading_mode, out)
+                continue
+
             if hit:
                 self._record_risk_event(
                     account_id, trading_mode, pos.id, pos.symbol,
@@ -128,6 +182,7 @@ class PositionMonitor:
                     position=pos, reason="stop_loss",
                     decision_id=None,
                     account_id=account_id, trading_mode=trading_mode,
+                    trace_id=protective_close_trace_id(pos.id),
                 )
                 out.stop_loss_closed.append(pos.id)
 
@@ -185,6 +240,121 @@ class PositionMonitor:
             out.circuit_breaker_triggered = True
 
         return out
+
+    _SPOT_BREACH: dict[int, int] = {}
+    _UNPROTECTED_CYCLES: dict[int, int] = {}
+
+    def _reset_spot_breach(self, pos) -> None:
+        self._SPOT_BREACH.pop(pos.id, None)
+
+    def _bump_unprotected_and_maybe_close(self, pos, account_id, trading_mode, out) -> None:
+        from src.configs.app_configs import get_settings
+        from src.services.execution.protective_stop_loss import protective_close_trace_id
+        from src.services.risk.kill_switch import KillSwitchService
+
+        n = self._UNPROTECTED_CYCLES.get(pos.id, 0) + 1
+        self._UNPROTECTED_CYCLES[pos.id] = n
+        settings = get_settings()
+        mode = trading_mode
+        auto_close = True if mode == "mainnet" else bool(getattr(settings, "AUTO_CLOSE_ON_UNPROTECTED_SL", True))
+        if n >= 3 and auto_close:
+            trade = self._executor.close_position(
+                position=pos, reason="protective_sl_fallback_close",
+                decision_id=None, account_id=account_id, trading_mode=trading_mode,
+                trace_id=protective_close_trace_id(pos.id),
+            )
+            if trade is None and pos.status == PositionStatus.OPEN.value:
+                KillSwitchService(self._session).pause(operator_user_id=None, reason="protective_sl_close_failed")
+            else:
+                out.stop_loss_closed.append(pos.id)
+                self._UNPROTECTED_CYCLES.pop(pos.id, None)
+
+    def _handle_protected_futures(self, pos, cur, sl, side, account_id, trading_mode, out) -> None:
+        from src.services.execution.protective_stop_loss import (
+            ProtectiveStopLossService,
+            protective_close_trace_id,
+        )
+
+        sl_svc = ProtectiveStopLossService(self._session, self._adapter)
+        if not pos.sl_exchange_order_id:
+            sl_svc.ensure_stop_loss(pos)
+            return
+        try:
+            remote = self._adapter.get_order(pos.symbol, pos.sl_exchange_order_id, market_type="USDM_PERP")
+        except Exception:
+            logger.exception("protected futures get_order failed position_id=%s", pos.id)
+            return
+        if remote.status == "FILLED":
+            sl_svc._settle_stop_fill(pos, float(remote.avg_fill_price or cur), float(remote.filled_quantity or pos.quantity))
+            out.stop_loss_closed.append(pos.id)
+            return
+        penetrated = (cur < sl * 0.995) if side == "LONG" else (cur > sl * 1.005)
+        dead = remote.status in {"CANCELED", "EXPIRED", "REJECTED"}
+        if remote.status in {"NEW", "PARTIALLY_FILLED"} and not penetrated:
+            return
+        if dead or penetrated:
+            try:
+                sl_svc.cancel_stop_loss(pos)
+            except Exception:
+                logger.warning("cancel residual futures SL failed position_id=%s", pos.id)
+            self._executor.close_position(
+                position=pos, reason="stop_loss", decision_id=None,
+                account_id=account_id, trading_mode=trading_mode,
+                trace_id=protective_close_trace_id(pos.id),
+            )
+            out.stop_loss_closed.append(pos.id)
+
+    def _handle_protected_spot(self, pos, cur, sl, account_id, trading_mode, out) -> None:
+        from src.models.audit_log import AuditLog
+        from src.services.execution.protective_stop_loss import (
+            SPOT_SL_LIMIT_SLIPPAGE_PCT,
+            ProtectiveStopLossService,
+            protective_close_trace_id,
+        )
+
+        sl_svc = ProtectiveStopLossService(self._session, self._adapter)
+        sl_limit = sl * (1.0 - SPOT_SL_LIMIT_SLIPPAGE_PCT)
+        if pos.sl_order_id:
+            from src.models.order import Order
+            row = self._session.get(Order, pos.sl_order_id)
+            if row is not None and row.price is not None:
+                sl_limit = float(row.price)
+        if cur >= sl_limit:
+            self._reset_spot_breach(pos)
+            return
+        if not pos.sl_exchange_order_id:
+            return
+        try:
+            remote = self._adapter.get_order(pos.symbol, pos.sl_exchange_order_id, market_type="SPOT")
+        except Exception:
+            logger.exception("protected spot get_order failed position_id=%s", pos.id)
+            return
+        if remote.status == "FILLED":
+            sl_svc._settle_stop_fill(pos, float(remote.avg_fill_price or cur), float(remote.filled_quantity or pos.quantity))
+            self._reset_spot_breach(pos)
+            out.stop_loss_closed.append(pos.id)
+            return
+        if remote.status in {"NEW", "PARTIALLY_FILLED"}:
+            n = self._SPOT_BREACH.get(pos.id, 0) + 1
+            self._SPOT_BREACH[pos.id] = n
+            if n >= 2:
+                sl_svc.prepare_spot_close(pos)
+                if pos.status == PositionStatus.OPEN.value:
+                    self._executor.close_position(
+                        position=pos, reason="sl_limit_fallback",
+                        decision_id=None, account_id=account_id, trading_mode=trading_mode,
+                        trace_id=protective_close_trace_id(pos.id),
+                    )
+                    self._session.add(AuditLog(
+                        account_id=account_id, user_id=None,
+                        action="spot_sl_limit_breach_market_fallback",
+                        resource_type="position", resource_id=str(pos.id),
+                        after_json={"price": cur, "sl_limit": sl_limit},
+                    ))
+                    out.stop_loss_closed.append(pos.id)
+                self._reset_spot_breach(pos)
+            return
+        self._reset_spot_breach(pos)
 
     def _record_risk_event(
         self, account_id, trading_mode, position_id, symbol,

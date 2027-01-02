@@ -55,6 +55,8 @@ NON_OVERRIDABLE = {
     "asset_scope", "symbol_status", "spot_short", "exchange_filters",
     "leverage_cap", "margin_mode", "liq_vs_sl", "funding_rate",
     "futures_margin", "futures_exposure",
+    "reconciliation_status", "market_data_freshness",
+    "unrealized_pnl_breaker", "unprotected_positions",
 }
 OVERRIDABLE_BREAKER = {"kill_switch", "daily_loss", "consecutive_losses"}
 OVERRIDABLE_SOFT = {
@@ -447,9 +449,13 @@ class ManualTradeService:
         }
         if body.stop_loss is not None:
             position.stop_loss = body.stop_loss
+            position.sl_protection_status = "SYNCING"
         if body.take_profit is not None:
             position.take_profit = body.take_profit
         self._session.flush()
+        if body.stop_loss is not None:
+            from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+            ProtectiveStopLossService(self._session, self._adapter).ensure_stop_loss(position, replace=True)
         after = {
             "stop_loss": float(position.stop_loss) if position.stop_loss else None,
             "take_profit": float(position.take_profit) if position.take_profit else None,

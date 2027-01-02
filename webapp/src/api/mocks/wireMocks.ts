@@ -56,6 +56,10 @@ export function toWireRiskState(r: RiskState): WireRiskState {
     day_loss_pct: r.dayLossPct,
     positions_pct: r.positionsPct,
     regime: r.regime,
+    unrealized_loss_pct: r.unrealizedLossPct ?? 0,
+    equity_drawdown_pct: r.equityDrawdownPct ?? 0,
+    reconciliation_blocked: r.reconciliationBlocked ?? false,
+    unprotected_positions_count: r.unprotectedPositionsCount ?? 0,
   };
 }
 
@@ -95,6 +99,12 @@ export function toWirePosition(p: Position): WirePosition {
     liquidation_price: p.liquidationPrice,
     close_state: p.closeState,
     close_reason: p.closeReason,
+    sl_order_id: p.slOrderId ?? null,
+    sl_exchange_order_id: p.slExchangeOrderId ?? null,
+    sl_protection_status: p.slProtectionStatus ?? "PENDING",
+    sl_last_error: p.slLastError ?? null,
+    sl_synced_at: p.slSyncedAt ?? null,
+    price_updated_at: p.priceUpdatedAt ?? null,
   } as WirePosition;
 }
 

@@ -275,12 +275,27 @@ def _handle_emergency_stop(session, payload: dict) -> dict:
                 operator_user_id=int(payload["operator_user_id"]),
                 trading_mode=trading_mode,
             )
+            session.refresh(pos)
             if trade is None or pos.status != PositionStatus.CLOSED.value:
                 close_failed.append({"position_id": pos.id, "reason": "close_failed_or_unfilled"})
+                pos.sl_protection_status = "UNPROTECTED"
+                from src.models.risk_event import RiskEvent
+                from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+                session.add(RiskEvent(
+                    account_id=account_id, trading_mode=trading_mode,
+                    event_type="PROTECTIVE_SL_FAILED", symbol=pos.symbol,
+                    triggered_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+                    description="emergency_stop close_failed residual", resolved=False, position_id=pos.id,
+                ))
+                try:
+                    ProtectiveStopLossService(session, adapter).ensure_stop_loss(pos, replace=True)
+                except Exception:
+                    pass
             else:
                 close_ok.append({"position_id": pos.id, "trade_id": trade.id})
         except Exception as exc:
             close_failed.append({"position_id": pos.id, "reason": str(exc)})
+            pos.sl_protection_status = "UNPROTECTED"
 
     status = "completed" if not close_failed and not cancel_failed else "partial"
     result = {
