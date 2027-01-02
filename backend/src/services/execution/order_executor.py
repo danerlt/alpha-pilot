@@ -38,6 +38,10 @@ from src.services.events.contracts import (
 )
 from src.services.events.outbox import OutboxWriter
 from src.services.execution.futures_risk import estimate_liquidation_price, is_futures
+from src.services.execution.protective_stop_loss import (
+    ProtectiveStopLossService,
+    is_protective_sl_order,
+)
 from src.services.strategy.proposal import DecisionProposal
 from src.utils.datetime import ensure_aware
 
@@ -424,6 +428,11 @@ class OrderExecutor:
                 result = self._adapter.get_order(order_row.symbol, order_row.binance_order_id)
             except Exception:
                 logger.exception("reconcile get_order failed order_id=%s", order_row.id)
+                continue
+            if is_protective_sl_order(order_row):
+                ProtectiveStopLossService(self._session, self._adapter).settle_protective_order(order_row, result)
+                self._apply_exchange_result(order_row, result, current_price=float(order_row.avg_fill_price or order_row.price or 0))
+                updated += 1
                 continue
             prev_filled = float(order_row.filled_quantity or 0)
             self._apply_exchange_result(order_row, result, current_price=float(order_row.avg_fill_price or order_row.price or 0))

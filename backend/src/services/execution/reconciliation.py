@@ -21,6 +21,10 @@ from src.models.reconciliation import ReconciliationItem, ReconciliationRun
 from src.models.risk_event import RiskEvent
 from src.models.symbol_config import SymbolConfig
 from src.services.execution.order_executor import OrderExecutor
+from src.services.execution.protective_stop_loss import (
+    ProtectiveStopLossService,
+    is_protective_sl_order,
+)
 from src.utils.log import get_logger
 
 logger = get_logger(__name__)
@@ -425,6 +429,8 @@ class ReconciliationService:
                 step, _ = _filters_for(self._session, local.symbol, local.market_type or "SPOT")
                 if abs(float(local.filled_quantity or 0) - float(exch.filled_quantity or 0)) > _qty_match_tol(step, float(local.quantity), float(exch.requested_quantity)):
                     if float(exch.filled_quantity or 0) > float(local.filled_quantity or 0) and not dry_run:
+                        if is_protective_sl_order(local):
+                            ProtectiveStopLossService(self._session, self._adapter).settle_protective_order(local, exch)
                         local.filled_quantity = exch.filled_quantity
                         items.append(self._item(run, category="OPEN_ORDER", symbol=local.symbol, market_type=local.market_type or "SPOT", discrepancy_type="SYNCED_ORDER", severity="INFO", auto_action="SYNCED_ORDER", detail="synced fill qty"))
                 if abs(float(local.quantity) - float(exch.requested_quantity)) > 1e-12 or local.side != exch.side:
@@ -437,14 +443,11 @@ class ReconciliationService:
                 continue
             if remote.status in {"FILLED", "CANCELED", "EXPIRED", "REJECTED"}:
                 if not dry_run:
+                    if is_protective_sl_order(local):
+                        ProtectiveStopLossService(self._session, self._adapter).settle_protective_order(local, remote)
                     OrderExecutor(self._session, self._adapter).reconcile_open_orders(trading_mode=trading_mode, account_id=account_id)
-                    if local.is_protective_sl and remote.status == "FILLED" and local.position_id:
-                        pos = self._session.get(Position, local.position_id)
-                        if pos is not None and pos.status == PositionStatus.OPEN.value:
-                            from src.services.execution.protective_stop_loss import (
-                                ProtectiveStopLossService,
-                            )
-                            ProtectiveStopLossService(self._session, self._adapter)._settle_stop_fill(pos, float(remote.avg_fill_price or pos.entry_price), float(remote.filled_quantity or pos.quantity))
+                    if is_protective_sl_order(local) and local.position_id:
+                        ProtectiveStopLossService(self._session, self._adapter).settle_protective_order(local, remote)
                 items.append(self._item(run, category="OPEN_ORDER", symbol=local.symbol, market_type=local.market_type or "SPOT", discrepancy_type="SYNCED_ORDER", severity="INFO", auto_action="SYNCED_ORDER", detail=f"synced terminal {remote.status}"))
             else:
                 items.append(self._item(run, category="OPEN_ORDER", symbol=local.symbol, market_type=local.market_type or "SPOT", discrepancy_type="ORDER_STATUS_UNKNOWN", severity="WARNING", detail=f"unexpected status {remote.status}"))

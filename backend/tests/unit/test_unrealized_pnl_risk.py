@@ -126,7 +126,9 @@ def test_emergency_stop_exception_records_risk_and_rehangs(session, monkeypatch)
     ev = session.query(RiskEvent).filter(RiskEvent.event_type == "PROTECTIVE_SL_FAILED", RiskEvent.position_id == pos.id).first()
     assert ev is not None
     assert pos.status == "open"
-    assert pos.sl_protection_status in {"UNPROTECTED", "PROTECTED", "DEGRADED_LOCAL", "PENDING"}
+    assert pos.sl_protection_status == "PROTECTED"
+    assert pos.sl_exchange_order_id
+    assert any(c.order_type == "STOP_LOSS_LIMIT" for c in ad.submit_calls)
 
 
 def test_emergency_stop_close_failed_marks_unprotected(session, monkeypatch):

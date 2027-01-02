@@ -39,6 +39,10 @@ def protective_close_trace_id(position_id: int) -> str:
     return f"protective_close:{position_id}:{int(time.time() * 1000)}"
 
 
+def is_protective_sl_order(order: Order) -> bool:
+    return bool(getattr(order, "is_protective_sl", False)) or getattr(order, "intent", None) == "PROTECTIVE_SL"
+
+
 def make_sl_client_order_id(position_id: int) -> str:
     cid = f"ap_sl_{position_id}_{int(time.time() * 1000)}"
     return cid[:36]
@@ -371,7 +375,27 @@ class ProtectiveStopLossService:
             else:
                 local.status = OrderStatus.PARTIALLY_FILLED.value
         self._close_if_dust(position)
+        if position.status != PositionStatus.OPEN.value:
+            self._clear_closed_sl_fields(position)
         self._session.flush()
+
+    def settle_protective_order(self, order: Order, remote) -> None:
+        """保护性止损成交必须先扣仓，再允许调用方覆写 Order.filled_quantity。"""
+        if not is_protective_sl_order(order) or not order.position_id:
+            return
+        position = self._session.get(Position, order.position_id)
+        if position is None or position.trading_mode != order.trading_mode:
+            return
+        if position.status == PositionStatus.OPEN.value:
+            self.apply_unsettled_sl_fills(position, remote)
+        if position.status != PositionStatus.OPEN.value:
+            self._clear_closed_sl_fields(position)
+            self._session.flush()
+
+    def _clear_closed_sl_fields(self, position: Position) -> None:
+        position.sl_order_id = None
+        position.sl_exchange_order_id = None
+        position.sl_protection_status = "CLOSED"
 
     def _close_if_dust(self, position: Position) -> None:
         if position.status != PositionStatus.OPEN.value:
@@ -380,20 +404,22 @@ class ProtectiveStopLossService:
         if qty <= 1e-12:
             position.status = PositionStatus.CLOSED.value
             position.quantity = 0
-            position.sl_protection_status = "CLOSED"
+            position.closed_at = datetime.now(timezone.utc)
+            self._clear_closed_sl_fields(position)
             return
         market_type = position.market_type or "SPOT"
         exch = self._adapter.get_exchange_filters(position.symbol, market_type=market_type)
         min_qty = float(getattr(exch, "min_qty", 0) or 0) if exch is not None else 0.0
+        min_notional = float(getattr(exch, "min_notional", 0) or 0) if exch is not None else 0.0
         px = float(position.current_price or position.entry_price or 0)
-        dust_qty = max(min_qty, 1e-8)
-        if qty < dust_qty and (px <= 0 or qty * px < 5.0):
+        notional = qty * px if px > 0 else 0.0
+        below_min_qty = qty < max(min_qty, 1e-8)
+        below_notional = px > 0 and (notional < 5.0 or (min_notional > 0 and notional < min_notional))
+        if below_min_qty or (market_type == "SPOT" and below_notional):
             position.status = PositionStatus.CLOSED.value
             position.quantity = 0
             position.closed_at = datetime.now(timezone.utc)
-            position.sl_protection_status = "CLOSED"
-            position.sl_exchange_order_id = None
-            position.sl_order_id = None
+            self._clear_closed_sl_fields(position)
 
     def _settle_stop_fill(self, position: Position, exit_price: float, filled_qty: float) -> None:
         from src.services.execution.order_executor import OrderExecutor
@@ -416,7 +442,7 @@ class ProtectiveStopLossService:
             account_id=position.account_id, trading_mode=position.trading_mode, trace_id=dummy.trace_id,
         )
         if position.status != PositionStatus.OPEN.value:
-            position.sl_protection_status = "CLOSED"
+            self._clear_closed_sl_fields(position)
         self._session.flush()
 
     def _mark_unprotected(self, position: Position, error: str) -> None:
