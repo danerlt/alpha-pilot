@@ -290,6 +290,12 @@ def test_capital_quota_positive_ok_and_not_compared_with_pct_limits(session):
         validate_and_normalize_spec({**VALID_SPEC, "capital_quota": 0})
     with pytest.raises(ServiceException):
         validate_and_normalize_spec({**VALID_SPEC, "capital_quota": -10})
+    with pytest.raises(ServiceException):
+        validate_and_normalize_spec({**VALID_SPEC, "capital_quota": True})
+    with pytest.raises(ServiceException):
+        validate_and_normalize_spec({**VALID_SPEC, "capital_quota": float("inf")})
+    with pytest.raises(ServiceException):
+        validate_and_normalize_spec({**VALID_SPEC, "capital_quota": float("nan")})
 
 
 @pytest.mark.parametrize("patch,field", [

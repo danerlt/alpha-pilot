@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
@@ -144,11 +145,14 @@ def validate_and_normalize_spec(raw: dict[str, Any] | None) -> dict[str, Any]:
 
     if "capital_quota" not in payload or payload.get("capital_quota") is None:
         _reject("capital_quota 必须为正数", ["capital_quota"])
+    raw_quota = payload["capital_quota"]
+    if isinstance(raw_quota, bool):
+        _reject("capital_quota 必须为正数", ["capital_quota"])
     try:
-        quota = float(payload["capital_quota"])
+        quota = float(raw_quota)
     except (TypeError, ValueError):
         _reject("capital_quota 必须为正数", ["capital_quota"])
-    if quota <= 0:
+    if not math.isfinite(quota) or quota <= 0:
         _reject("capital_quota 必须为正数", ["capital_quota"])
 
     return {

@@ -1,11 +1,20 @@
 /** Pilot 抽屉：多轮草稿 Diff、未保存不能送实验室、实验室入口失败原因 */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { HttpResponse, http } from "msw";
 import { ChatDrawer } from "./ChatDrawer";
+import { streamAgentChat } from "@/api/agentStream";
 import { server } from "@/test/setup";
+
+vi.mock("@/api/agentStream", async () => {
+  const actual = await vi.importActual<typeof import("@/api/agentStream")>("@/api/agentStream");
+  return {
+    ...actual,
+    streamAgentChat: vi.fn(actual.streamAgentChat),
+  };
+});
 
 function renderDrawer() {
   sessionStorage.removeItem("ap.pilot.session_id");
@@ -16,7 +25,58 @@ function renderDrawer() {
   );
 }
 
+const AGENT_A = {
+  id: 7,
+  name: "智能体 A",
+  status: "active",
+  current_version_id: 21,
+  created_by: 1,
+  created_at: "2027-01-02T00:00:00Z",
+  updated_at: "2027-01-02T00:00:00Z",
+};
+const AGENT_B = {
+  id: 8,
+  name: "智能体 B",
+  status: "active",
+  current_version_id: 22,
+  created_by: 1,
+  created_at: "2027-01-02T00:00:00Z",
+  updated_at: "2027-01-02T00:00:00Z",
+};
+
+function stubTwoAgents() {
+  server.use(
+    http.get("/api/agent/trading-agents", async () =>
+      HttpResponse.json({
+        success: true,
+        code: "0",
+        message: "ok",
+        data: [AGENT_A, AGENT_B],
+      }),
+    ),
+    http.get("/api/agent/trading-agents/:id", async ({ params }) => {
+      const agent = Number(params.id) === 8 ? AGENT_B : AGENT_A;
+      return HttpResponse.json({
+        success: true,
+        code: "0",
+        message: "ok",
+        data: {
+          ...agent,
+          current_version: null,
+          memories: [],
+          memory_note: "记忆独立保存，不属于某一个智能体版本。",
+        },
+      });
+    }),
+  );
+}
+
+
 describe("ChatDrawer 交易智能体构建器", () => {
+  beforeEach(() => {
+    vi.mocked(streamAgentChat).mockClear();
+  });
+
   it("对话生成草稿并展示 Diff，未保存时送入实验室不可用", async () => {
     const user = userEvent.setup();
     renderDrawer();
@@ -62,5 +122,60 @@ describe("ChatDrawer 交易智能体构建器", () => {
     await user.click(screen.getByTestId("submit-lab"));
     await user.click(screen.getByText("确认"));
     expect(await screen.findByTestId("drawer-error")).toHaveTextContent("权限不足");
+  });
+
+  it("绑定智能体 A 后切换到 B，再次对话不带旧 session_id", async () => {
+    const user = userEvent.setup();
+    stubTwoAgents();
+    renderDrawer();
+    const select = await screen.findByTestId("agent-select");
+    await waitFor(() => expect(select).toHaveDisplayValue("新建智能体"));
+    await user.selectOptions(select, "7");
+    await user.type(screen.getByPlaceholderText("输入问题或描述想构建的智能体…"), "先问 A");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(sessionStorage.getItem("ap.pilot.session_id")).toBeTruthy(), { timeout: 4000 });
+    const firstCall = vi.mocked(streamAgentChat).mock.calls.at(-1);
+    expect(firstCall?.[2]?.agent_id).toBe(7);
+    const oldSession = sessionStorage.getItem("ap.pilot.session_id");
+
+    await user.selectOptions(select, "8");
+    expect(sessionStorage.getItem("ap.pilot.session_id")).toBeNull();
+    await user.type(screen.getByPlaceholderText("输入问题或描述想构建的智能体…"), "再问 B");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(vi.mocked(streamAgentChat).mock.calls.length).toBeGreaterThan(1));
+    const switched = vi.mocked(streamAgentChat).mock.calls.at(-1);
+    expect(switched?.[2]?.agent_id).toBe(8);
+    expect(switched?.[2]?.session_id ?? null).toBeNull();
+    expect(switched?.[2]?.session_id).not.toBe(Number(oldSession));
+  });
+
+  it("切回新建智能体后发起对话不带旧 session_id", async () => {
+    const user = userEvent.setup();
+    stubTwoAgents();
+    renderDrawer();
+    const select = await screen.findByTestId("agent-select");
+    await user.selectOptions(select, "7");
+    await user.type(screen.getByPlaceholderText("输入问题或描述想构建的智能体…"), "先问 A");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(sessionStorage.getItem("ap.pilot.session_id")).toBeTruthy(), { timeout: 4000 });
+
+    await user.selectOptions(select, "");
+    expect(sessionStorage.getItem("ap.pilot.session_id")).toBeNull();
+    await user.type(screen.getByPlaceholderText("输入问题或描述想构建的智能体…"), "新建会话");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(vi.mocked(streamAgentChat).mock.calls.length).toBeGreaterThan(1));
+    const switched = vi.mocked(streamAgentChat).mock.calls.at(-1);
+    expect(switched?.[2]?.agent_id ?? null).toBeNull();
+    expect(switched?.[2]?.session_id ?? null).toBeNull();
+  });
+
+  it("保存新建智能体后刷新列表并保持选中", async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(screen.getByText("帮我生成一个 BTC/ETH 交易智能体草稿"));
+    await screen.findByTestId("draft-card", {}, { timeout: 4000 });
+    await user.click(screen.getByText("保存为新版本"));
+    await user.click(screen.getByText("确认"));
+    await waitFor(() => expect(screen.getByTestId("agent-select")).toHaveDisplayValue("BTC 趋势助手"));
   });
 });

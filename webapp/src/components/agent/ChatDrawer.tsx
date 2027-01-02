@@ -54,7 +54,7 @@ export function ChatDrawer({
   const [candidate, setCandidate] = useState<LabCandidate | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [memoryNote, setMemoryNote] = useState<string | null>(null);
-  const [memories, setMemories] = useState<string[]>([]);
+  const [memories, setMemories] = useState<Array<{ id: number; content: string }>>([]);
   const [confirming, setConfirming] = useState<{ msgId: string; actionId: string } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<
     null | "save" | "discard" | "submit" | "start" | "canary" | "live" | "rollback"
@@ -110,7 +110,7 @@ export function ChatDrawer({
     }
     agentApi.tradingAgent(agentId).then((detail) => {
       setMemoryNote(detail.memory_note);
-      setMemories(detail.memories.map((m) => m.content));
+      setMemories(detail.memories.map((m) => ({ id: m.id, content: m.content })));
       if (detail.current_version_id) setSavedVersionId(detail.current_version_id);
     }).catch(() => {});
   }, [agentId]);
@@ -125,6 +125,26 @@ export function ChatDrawer({
   }, [messages, draft]);
 
   useEffect(() => () => abortRef.current?.(), []);
+
+  const resetConversation = () => {
+    abortRef.current?.();
+    abortRef.current = null;
+    setBusy(false);
+    setSessionId(null);
+    sessionStorage.removeItem(SESSION_KEY);
+    setMessages([]);
+    setDraft(null);
+    setSavedVersionId(null);
+    setCandidate(null);
+    setActionError(null);
+    setPendingConfirm(null);
+  };
+
+  const switchAgent = (nextAgentId: number | null) => {
+    if (nextAgentId === agentId) return;
+    resetConversation();
+    setAgentId(nextAgentId);
+  };
 
   const send = (text: string) => {
     if (!text.trim() || busy) return;
@@ -228,6 +248,8 @@ export function ChatDrawer({
         setDraft({ ...draft, status: "saved", savedVersionId: saved.version_id });
         setSavedVersionId(saved.version_id);
         setAgentId(saved.agent_id);
+        const rows = await agentApi.tradingAgents();
+        setAgents(rows.map((r) => ({ id: r.id, name: r.name })));
       } else if (pendingConfirm === "discard" && draft) {
         await agentApi.discardDraft(draft.draft_id);
         setDraft({ ...draft, status: "discarded" });
@@ -289,8 +311,9 @@ export function ChatDrawer({
         <div className="flex items-center gap-2 border-b border-line-soft px-4 py-2">
           <label className="font-mono text-micro text-fg-4">智能体</label>
           <select
+            data-testid="agent-select"
             value={agentId ?? ""}
-            onChange={(e) => setAgentId(e.target.value ? Number(e.target.value) : null)}
+            onChange={(e) => switchAgent(e.target.value ? Number(e.target.value) : null)}
             className="flex-1 rounded-xs border border-line bg-bg-3 px-2 py-1 text-xs text-fg-1"
           >
             <option value="">新建智能体</option>
@@ -496,7 +519,7 @@ export function ChatDrawer({
             <div className="rounded-sm border border-line-soft p-3 text-xs text-fg-3">
               <div>{memoryNote ?? "记忆独立保存，不属于某一个智能体版本。"}</div>
               {memories.map((item) => (
-                <div key={item} className="mt-1 text-fg-2">{item}</div>
+                <div key={`memory-${item.id}`} className="mt-1 text-fg-2">{item.content}</div>
               ))}
             </div>
           )}
@@ -551,6 +574,7 @@ export function ChatDrawer({
             className="flex-1 rounded-sm border border-line bg-bg-3 px-3 py-2 text-sm text-fg-1 outline-none placeholder:text-fg-4 focus:border-violet"
           />
           <button
+            aria-label="发送"
             onClick={() => send(input)}
             disabled={busy || !input.trim()}
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm bg-violet-soft text-violet disabled:opacity-40"
