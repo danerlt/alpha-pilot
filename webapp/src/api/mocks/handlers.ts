@@ -816,8 +816,12 @@ export const handlers = [
     await delay(80);
     return ok({ state: engineState.state });
   }),
-  http.post("/api/commands/close-all", async () => {
+  http.post("/api/commands/close-all", async ({ request }) => {
     await delay(600);
+    const body = (await request.json()) as { confirmation?: string; reason?: string };
+    if (body.confirmation !== "CLOSE ALL") {
+      return fail("400002", "must confirm with 'CLOSE ALL'");
+    }
     mock.mockPositions.splice(0, mock.mockPositions.length);
     return ok({ taskId: "task_mock_1" });
   }),

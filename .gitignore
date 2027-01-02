@@ -59,7 +59,6 @@ backend/*.sqlite3
 
 # OpenClaw / agent runtime local files
 .openclaw/
-AGENTS.md
 SOUL.md
 USER.md
 TOOLS.md
@@ -70,6 +69,11 @@ config/agent_runners.json
 memory/
 runs/
 skills/
+# 仓库入口与按需技能需要入库；根目录 AGENTS.md 与 .agents/skills 放行
+!AGENTS.md
+!.agents/
+!.agents/skills/
+!.agents/skills/**
 # 放行 Claude Code 配置目录（.claude/agents 与 .claude/memory 被上面 agents//memory/ 通配误伤，需入库共享）
 !.claude/agents/
 !.claude/agents/**

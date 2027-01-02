@@ -16,6 +16,9 @@ function wire(status: string): WireOrder {
     ai_decision_id: null,
     submitted_at: "2026-12-29T00:00:00Z",
     filled_at: null,
+    market_type: "SPOT",
+    reduce_only: false,
+    filled_quantity: 0,
   };
 }
 
