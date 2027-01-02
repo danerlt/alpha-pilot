@@ -18,6 +18,9 @@ export function HaltBanner({
   const { data: limits } = useRiskLimits();
   if (risk.state === "OK") return null;
   const halted = risk.state === "HALTED";
+  const recon = Boolean(risk.reconciliationBlocked);
+  const upnl = (risk.unrealizedLossPct ?? 0) > 0 && halted && !recon;
+  const unprotected = (risk.unprotectedPositionsCount ?? 0) > 0;
   const c = halted ? "var(--ap-rose)" : "var(--ap-amber)";
   const threshold = limits ? toPctPoints(limits.maxDailyLossPct) : null;
   const dayLoss = toDayLossPoints(risk.dayLossPct);
@@ -46,7 +49,15 @@ export function HaltBanner({
       </div>
       <div className="relative min-w-0 flex-1">
         <div className={`mb-0.5 text-sm font-bold ${halted ? "text-rose" : "text-amber"}`}>
-          {halted ? "日亏损熔断已触发 · 新开仓已暂停" : "接近熔断阈值 · 风险升高"}
+          {halted
+            ? recon
+              ? "对账严重差异阻断 · 新开仓已暂停"
+              : unprotected
+                ? "未受保护持仓阻断 · 新开仓已暂停"
+                : upnl
+                  ? "未实现盈亏紧急熔断 · 新开仓已暂停"
+                  : "日亏损熔断已触发 · 新开仓已暂停"
+            : "接近熔断阈值 · 风险升高"}
         </div>
         <div className="font-mono text-xs text-fg-2">
           {halted
@@ -59,7 +70,7 @@ export function HaltBanner({
       <div className="relative flex shrink-0 gap-2">
         {halted && (
           <button
-            onClick={() => navigate("/audit")}
+            onClick={() => navigate(recon ? "/positions" : unprotected ? "/positions" : "/audit")}
             className="cursor-pointer rounded-sm border bg-transparent px-3.5 py-2 text-xs font-semibold text-rose"
             style={{ borderColor: c }}
           >

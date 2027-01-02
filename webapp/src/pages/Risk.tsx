@@ -10,7 +10,7 @@ import { Card, Dot, Pill } from "@/components/ui/atoms";
 import { Switch } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CoinAvatar } from "@/components/positions/PositionsTable";
-import { useHardLimits, useRiskLimits, useStrategies, useSymbolConfigs } from "@/api/queries";
+import { useHardLimits, useRiskLimits, useStrategies, useSymbolConfigs, useUnrealizedPnl } from "@/api/queries";
 import { qk } from "@/api/queryClient";
 import { strategyApi } from "@/api/services";
 import type { RiskLimits, StrategyCard } from "@/api/types";
@@ -28,6 +28,10 @@ const EDITABLE: { key: keyof RiskLimits; wire: string; label: string; kind: "pct
   { key: "marginModeDefault", wire: "margin_mode_default", label: "默认保证金模式", kind: "mode" },
   { key: "maxFuturesMarginPct", wire: "max_futures_margin_pct", label: "单仓保证金上限", kind: "pct" },
   { key: "maxFuturesGrossExposurePct", wire: "max_futures_gross_exposure_pct", label: "合约总敞口上限", kind: "pct" },
+  { key: "maxFuturesIsolatedUnrealizedLossPct", wire: "max_futures_isolated_unrealized_loss_pct", label: "合约逐仓浮亏上限", kind: "pct" },
+  { key: "maxSpotUnrealizedLossPct", wire: "max_spot_unrealized_loss_pct", label: "现货浮亏上限", kind: "pct" },
+  { key: "maxTotalUnrealizedLossPct", wire: "max_total_unrealized_loss_pct", label: "总未实现亏损上限", kind: "pct" },
+  { key: "maxTotalEquityDrawdownPct", wire: "max_total_equity_drawdown_pct", label: "总权益回撤上限", kind: "pct" },
 ];
 
 function displayLimit(kind: (typeof EDITABLE)[number]["kind"], value: unknown): string {
@@ -46,6 +50,7 @@ export default function Risk() {
   const { data: limits = [] } = useHardLimits();
   const { data: rawLimits } = useRiskLimits();
   const { data: symbols = [] } = useSymbolConfigs();
+  const { data: upnl } = useUnrealizedPnl();
   const [toggling, setToggling] = useState<StrategyCard | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -110,6 +115,18 @@ export default function Risk() {
 
   return (
     <PageShell title="策略与风控" sub="RISK & STRATEGY">
+      <div className="mb-5">
+        <Card title="未实现盈亏硬风控">
+          <div className="mb-2 text-xs text-fg-3">硬风控模板对当前账户双模式生效。</div>
+          {upnl?.marketDataStale && <div className="mb-2 text-xs text-rose">行情过期或缺失，已 fail-closed 阻断新开仓。</div>}
+          <div className="grid gap-2 text-xs min-[900px]:grid-cols-2">
+            <div>合约最坏单仓浮亏 <span className="font-mono">{((upnl?.maxSingleFuturesLossPct ?? 0) * 100).toFixed(2)}%</span> / 阈值 {((upnl?.maxFuturesIsolatedUnrealizedLossPct ?? 0) * 100).toFixed(2)}%</div>
+            <div>现货最坏单仓浮亏 <span className="font-mono">{((upnl?.maxSingleSpotLossPct ?? 0) * 100).toFixed(2)}%</span> / 阈值 {((upnl?.maxSpotUnrealizedLossPct ?? 0) * 100).toFixed(2)}%</div>
+            <div>总浮亏占权益 <span className="font-mono">{((upnl?.totalUnrealizedLossPct ?? 0) * 100).toFixed(2)}%</span> / 阈值 {((upnl?.maxTotalUnrealizedLossPct ?? 0) * 100).toFixed(2)}%</div>
+            <div>总权益回撤 <span className="font-mono">{((upnl?.totalEquityDrawdownPct ?? 0) * 100).toFixed(2)}%</span> / 阈值 {((upnl?.maxTotalEquityDrawdownPct ?? 0) * 100).toFixed(2)}%</div>
+          </div>
+        </Card>
+      </div>
       <div className="grid gap-5 min-[1100px]:grid-cols-2">
         {/* 策略受限集 */}
         <Card title="策略框架 · 受限集">

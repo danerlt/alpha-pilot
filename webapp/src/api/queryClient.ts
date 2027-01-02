@@ -51,4 +51,9 @@ export const qk = {
   settingsExchange: ["settings", "exchange"] as const,
   settingsLlm: ["settings", "llm"] as const,
   settingsNotify: ["settings", "notifications"] as const,
+  onboardingSummary: ["onboarding", "summary"] as const,
+  onboardingStatus: ["onboarding", "status"] as const,
+  reconciliationRuns: ["reconciliation", "runs"] as const,
+  reconciliationRun: (id: number) => ["reconciliation", "run", id] as const,
+  unrealizedPnl: ["risk", "unrealized-pnl"] as const,
 };

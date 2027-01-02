@@ -30,6 +30,21 @@ class PositionRead(BaseModel):
     liquidation_price: float | None = None
     close_state: str | None = None
     close_reason: str | None = None
+    sl_order_id: int | None = None
+    sl_exchange_order_id: str | None = None
+    sl_protection_status: str = "PENDING"
+    sl_last_error: str | None = None
+    sl_synced_at: str | None = None
+    price_updated_at: str | None = None
+
+
+class ProtectiveSlSyncOut(BaseModel):
+    position_id: int
+    sl_order_id: int | None = None
+    sl_exchange_order_id: str | None = None
+    sl_protection_status: str
+    stop_price: float | None = None
+    order_type: str | None = None
 
 
 class TradeRead(BaseModel):

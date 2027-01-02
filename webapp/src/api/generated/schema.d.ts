@@ -422,6 +422,23 @@ export interface paths {
         patch: operations["update_position_sltp"];
         trace?: never;
     };
+    "/api/positions/{position_id}/sync-stop-loss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Stop Loss */
+        post: operations["sync_stop_loss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trades": {
         parameters: {
             query?: never;
@@ -884,6 +901,23 @@ export interface paths {
          * @description 运行期修改硬风控阈值: 必须 confirmation, 写前后值审计。AI 不可调用。
          */
         post: operations["update_risk_limits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/unrealized-pnl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Unrealized Pnl */
+        get: operations["get_unrealized_pnl"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1597,6 +1631,142 @@ export interface paths {
         put?: never;
         /** Evolution Resume */
         post: operations["evolution_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onboarding/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Onboarding Summary */
+        get: operations["onboarding_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onboarding/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Onboarding Status */
+        get: operations["onboarding_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onboarding/self-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Onboarding Self Check */
+        post: operations["onboarding_self_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onboarding/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Onboarding Complete */
+        post: operations["onboarding_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reconciliation/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reconciliation/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reconciliation/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger Run */
+        post: operations["trigger_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reconciliation/runs/{run_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge Run */
+        post: operations["acknowledge_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2845,6 +3015,103 @@ export interface components {
             /** Min Severity */
             min_severity?: ("info" | "warn" | "critical") | null;
         };
+        /** OnboardingCheckItemOut */
+        OnboardingCheckItemOut: {
+            /** Check Key */
+            check_key: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "PASS" | "WARNING" | "BLOCKING";
+            /** Reason */
+            reason: string;
+        };
+        /** OnboardingChecklistAck */
+        OnboardingChecklistAck: {
+            /** Ack Trading Mode Verified */
+            ack_trading_mode_verified: boolean;
+            /** Ack Hard Limits Reviewed */
+            ack_hard_limits_reviewed: boolean;
+            /** Ack Stop Loss Boundary Understood */
+            ack_stop_loss_boundary_understood: boolean;
+            /** Ack Manual Recovery Required */
+            ack_manual_recovery_required: boolean;
+        };
+        /** OnboardingCompleteRequest */
+        OnboardingCompleteRequest: {
+            /** Confirmation */
+            confirmation: string;
+            checklist_ack: components["schemas"]["OnboardingChecklistAck"];
+            /** Ack Mainnet Real Funds */
+            ack_mainnet_real_funds?: boolean | null;
+            /** Enabled Symbols */
+            enabled_symbols?: components["schemas"]["OnboardingSymbolScopeItem"][] | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** OnboardingSelfCheckRequest */
+        OnboardingSelfCheckRequest: Record<string, never>;
+        /** OnboardingStatusOut */
+        OnboardingStatusOut: {
+            /** Id */
+            id: number;
+            /** Account Id */
+            account_id: number;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Status */
+            status: string;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Completed By User Id */
+            completed_by_user_id?: number | null;
+            /** Last Verified At */
+            last_verified_at?: string | null;
+            /** Last Verified By User Id */
+            last_verified_by_user_id?: number | null;
+            /** Last Check Passed */
+            last_check_passed: boolean;
+            /** Last Check Snapshot Json */
+            last_check_snapshot_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Checklist Ack Json */
+            checklist_ack_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Checks */
+            checks?: components["schemas"]["OnboardingCheckItemOut"][];
+            /**
+             * Can Complete
+             * @default false
+             */
+            can_complete: boolean;
+        };
+        /** OnboardingSummaryOut */
+        OnboardingSummaryOut: {
+            /** Trading Mode */
+            trading_mode: string;
+            /** Status */
+            status: string;
+            /** Completed */
+            completed: boolean;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Last Check Passed */
+            last_check_passed: boolean;
+        };
+        /** OnboardingSymbolScopeItem */
+        OnboardingSymbolScopeItem: {
+            /** Symbol */
+            symbol: string;
+            /** Market Type */
+            market_type: string;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Max Position Size Pct */
+            max_position_size_pct?: number | null;
+        };
         /** OrderCancelCreate */
         OrderCancelCreate: {
             /** Confirmation */
@@ -3055,6 +3322,21 @@ export interface components {
             close_state?: string | null;
             /** Close Reason */
             close_reason?: string | null;
+            /** Sl Order Id */
+            sl_order_id?: number | null;
+            /** Sl Exchange Order Id */
+            sl_exchange_order_id?: string | null;
+            /**
+             * Sl Protection Status
+             * @default PENDING
+             */
+            sl_protection_status: string;
+            /** Sl Last Error */
+            sl_last_error?: string | null;
+            /** Sl Synced At */
+            sl_synced_at?: string | null;
+            /** Price Updated At */
+            price_updated_at?: string | null;
         };
         /** PrecheckOut */
         PrecheckOut: {
@@ -3069,6 +3351,131 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ProtectiveSlSyncOut */
+        ProtectiveSlSyncOut: {
+            /** Position Id */
+            position_id: number;
+            /** Sl Order Id */
+            sl_order_id?: number | null;
+            /** Sl Exchange Order Id */
+            sl_exchange_order_id?: string | null;
+            /** Sl Protection Status */
+            sl_protection_status: string;
+            /** Stop Price */
+            stop_price?: number | null;
+            /** Order Type */
+            order_type?: string | null;
+        };
+        /** ReconciliationAckOut */
+        ReconciliationAckOut: {
+            /** Run Id */
+            run_id: number;
+            /** Resolved */
+            resolved: boolean;
+            /** Reverify Run Id */
+            reverify_run_id?: number | null;
+            /** Resolved At */
+            resolved_at?: string | null;
+        };
+        /** ReconciliationAckRequest */
+        ReconciliationAckRequest: {
+            /** Confirmation */
+            confirmation: string;
+            /** Reason */
+            reason: string;
+        };
+        /** ReconciliationItemRead */
+        ReconciliationItemRead: {
+            /** Id */
+            id: number;
+            /** Run Id */
+            run_id: number;
+            /** Account Id */
+            account_id: number;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Category */
+            category: string;
+            /** Symbol */
+            symbol: string;
+            /** Market Type */
+            market_type: string;
+            /** Discrepancy Type */
+            discrepancy_type: string;
+            /** Severity */
+            severity: string;
+            /** Local Snapshot Json */
+            local_snapshot_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Exchange Snapshot Json */
+            exchange_snapshot_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Delta Qty */
+            delta_qty?: number | null;
+            /** Delta Notional Usdt */
+            delta_notional_usdt?: number | null;
+            /** Auto Action */
+            auto_action: string;
+            /** Detail */
+            detail: string;
+        };
+        /** ReconciliationRunDetailOut */
+        ReconciliationRunDetailOut: {
+            run: components["schemas"]["ReconciliationRunRead"];
+            /** Items */
+            items: components["schemas"]["ReconciliationItemRead"][];
+        };
+        /** ReconciliationRunRead */
+        ReconciliationRunRead: {
+            /** Id */
+            id: number;
+            /** Account Id */
+            account_id: number;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Trigger Source */
+            trigger_source: string;
+            /** Triggered By User Id */
+            triggered_by_user_id?: number | null;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Status */
+            status: string;
+            /** Severity */
+            severity: string;
+            /** Discrepancy Count */
+            discrepancy_count: number;
+            /** Critical Count */
+            critical_count: number;
+            /** Summary Json */
+            summary_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Resolved */
+            resolved: boolean;
+            /** Resolved By User Id */
+            resolved_by_user_id?: number | null;
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** Resolve Reason */
+            resolve_reason?: string | null;
+            /** Started At */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+        };
+        /** ReconciliationTriggerRequest */
+        ReconciliationTriggerRequest: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+        };
         /**
          * ResolveBreakerCreate
          * @description POST /api/commands/resolve-breaker/{id} 入参.
@@ -3076,6 +3483,8 @@ export interface components {
         ResolveBreakerCreate: {
             /** Reason */
             reason: string;
+            /** Confirmation */
+            confirmation?: string | null;
         };
         /** Response[AccountSnapshotRead] */
         Response_AccountSnapshotRead_: {
@@ -3445,6 +3854,52 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[OnboardingStatusOut] */
+        Response_OnboardingStatusOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["OnboardingStatusOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[OnboardingSummaryOut] */
+        Response_OnboardingSummaryOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["OnboardingSummaryOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[OrderCancelOut] */
         Response_OrderCancelOut_: {
             /**
@@ -3534,6 +3989,75 @@ export interface components {
             /** Detailmessage */
             detailMessage?: string | null;
             data?: components["schemas"]["PrecheckOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[ProtectiveSlSyncOut] */
+        Response_ProtectiveSlSyncOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["ProtectiveSlSyncOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[ReconciliationAckOut] */
+        Response_ReconciliationAckOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["ReconciliationAckOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[ReconciliationRunDetailOut] */
+        Response_ReconciliationRunDetailOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["ReconciliationRunDetailOut"] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -3856,6 +4380,29 @@ export interface components {
             /** Detailmessage */
             detailMessage?: string | null;
             data?: components["schemas"]["TwoFaStatusOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[UnrealizedPnlRiskOut] */
+        Response_UnrealizedPnlRiskOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["UnrealizedPnlRiskOut"] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -4218,6 +4765,30 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[list[ReconciliationRunRead]] */
+        Response_list_ReconciliationRunRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["ReconciliationRunRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[list[RiskEventRead]] */
         Response_list_RiskEventRead__: {
             /**
@@ -4437,6 +5008,14 @@ export interface components {
             max_futures_gross_exposure_pct?: number | null;
             /** Funding Rate Open Block */
             funding_rate_open_block?: number | null;
+            /** Max Futures Isolated Unrealized Loss Pct */
+            max_futures_isolated_unrealized_loss_pct?: number | null;
+            /** Max Spot Unrealized Loss Pct */
+            max_spot_unrealized_loss_pct?: number | null;
+            /** Max Total Unrealized Loss Pct */
+            max_total_unrealized_loss_pct?: number | null;
+            /** Max Total Equity Drawdown Pct */
+            max_total_equity_drawdown_pct?: number | null;
         };
         /** RiskStateOut */
         RiskStateOut: {
@@ -4451,6 +5030,26 @@ export interface components {
             positions_pct: number;
             /** Regime */
             regime?: string | null;
+            /**
+             * Unrealized Loss Pct
+             * @default 0
+             */
+            unrealized_loss_pct: number;
+            /**
+             * Equity Drawdown Pct
+             * @default 0
+             */
+            equity_drawdown_pct: number;
+            /**
+             * Reconciliation Blocked
+             * @default false
+             */
+            reconciliation_blocked: boolean;
+            /**
+             * Unprotected Positions Count
+             * @default 0
+             */
+            unprotected_positions_count: number;
         };
         /** RolesOut */
         RolesOut: {
@@ -4973,6 +5572,55 @@ export interface components {
         TwoFaStatusOut: {
             /** Two Fa Enabled */
             two_fa_enabled: boolean;
+        };
+        /** UnrealizedPnlRiskOut */
+        UnrealizedPnlRiskOut: {
+            /** Trading Mode */
+            trading_mode: string;
+            /** Max Single Futures Loss Pct */
+            max_single_futures_loss_pct: number;
+            /** Max Single Spot Loss Pct */
+            max_single_spot_loss_pct: number;
+            /** Total Unrealized Loss Pct */
+            total_unrealized_loss_pct: number;
+            /** Total Equity Drawdown Pct */
+            total_equity_drawdown_pct: number;
+            /** Max Futures Isolated Unrealized Loss Pct */
+            max_futures_isolated_unrealized_loss_pct: number;
+            /** Max Spot Unrealized Loss Pct */
+            max_spot_unrealized_loss_pct: number;
+            /** Max Total Unrealized Loss Pct */
+            max_total_unrealized_loss_pct: number;
+            /** Max Total Equity Drawdown Pct */
+            max_total_equity_drawdown_pct: number;
+            /**
+             * Hard Max Futures Isolated Unrealized Loss Pct
+             * @default 0.5
+             */
+            hard_max_futures_isolated_unrealized_loss_pct: number;
+            /**
+             * Hard Max Spot Unrealized Loss Pct
+             * @default 0.15
+             */
+            hard_max_spot_unrealized_loss_pct: number;
+            /**
+             * Hard Max Total Unrealized Loss Pct
+             * @default 0.05
+             */
+            hard_max_total_unrealized_loss_pct: number;
+            /**
+             * Hard Max Total Equity Drawdown Pct
+             * @default 0.1
+             */
+            hard_max_total_equity_drawdown_pct: number;
+            /** State */
+            state: string;
+            /** Market Data Stale */
+            market_data_stale: boolean;
+            /** Breaker Active */
+            breaker_active: boolean;
+            /** Active Breaker Event Id */
+            active_breaker_event_id?: number | null;
         };
         /**
          * UserCreate
@@ -5798,6 +6446,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_SltpOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_stop_loss: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                position_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_ProtectiveSlSyncOut_"];
                 };
             };
             /** @description Validation Error */
@@ -6759,6 +7442,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_RiskLimitsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_unrealized_pnl: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_UnrealizedPnlRiskOut_"];
                 };
             };
             /** @description Validation Error */
@@ -8195,6 +8911,294 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_LabEvolutionStatusRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    onboarding_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_OnboardingSummaryOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    onboarding_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_OnboardingStatusOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    onboarding_self_check: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OnboardingSelfCheckRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_OnboardingStatusOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    onboarding_complete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_OnboardingStatusOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs: {
+        parameters: {
+            query?: {
+                limit?: number;
+                severity?: string | null;
+                unresolved_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_ReconciliationRunRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_ReconciliationRunDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trigger_run: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconciliationTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_ReconciliationRunDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_run: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconciliationAckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_ReconciliationAckOut_"];
                 };
             };
             /** @description Validation Error */

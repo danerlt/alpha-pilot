@@ -78,6 +78,12 @@ def resolve_risk_event(
     )
     if not event:
         raise DBException(error_code=ErrorCode.NOT_FOUND, message="Risk event not found")
+    if event.event_type == "RECONCILIATION_CRITICAL":
+        from src.common.exception.errors import ServiceException
+        raise ServiceException("对账严重差异必须经 POST /api/reconciliation/runs/{run_id}/acknowledge 解除", ErrorCode.RECONCILIATION_BLOCKED)
+    if event.event_type == "UNREALIZED_PNL_CIRCUIT_BREAKER":
+        from src.common.exception.errors import ServiceException
+        raise ServiceException("未实现盈亏熔断必须经 POST /api/commands/resolve-breaker/{event_id} 解除", ErrorCode.UNREALIZED_PNL_BREAKER)
 
     reason = body.reason if body is not None else "ui_resolve_via_risk_events"
     svc = ManualOpsService(db, get_adapter(), outbox=OutboxWriter())
@@ -85,6 +91,9 @@ def resolve_risk_event(
         risk_event_id=event_id,
         reason=reason,
         operator_user_id=current_admin.id,
+        trading_mode=settings.TRADING_MODE.value,
+        account_id=1,
+        operator_role=getattr(current_admin, "role", None),
     )
     db.commit()
     if not ok:

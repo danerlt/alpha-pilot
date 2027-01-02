@@ -267,6 +267,10 @@ class RiskState(_Event):
     day_loss_pct: float
     positions_pct: float
     regime: str | None = None
+    unrealized_loss_pct: float = 0.0
+    equity_drawdown_pct: float = 0.0
+    reconciliation_blocked: bool = False
+    unprotected_positions_count: int = 0
 
 
 class RiskEventTriggered(_Event):

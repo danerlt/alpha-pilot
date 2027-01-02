@@ -56,6 +56,10 @@ class RiskProfile(Base):
     max_futures_margin_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.15, server_default="0.15")
     max_futures_gross_exposure_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.50, server_default="0.50")
     funding_rate_open_block: Mapped[float] = mapped_column(Numeric(10, 6), nullable=False, default=0.001, server_default="0.001")
+    max_futures_isolated_unrealized_loss_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.3000, server_default="0.3000")
+    max_spot_unrealized_loss_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.0800, server_default="0.0800")
+    max_total_unrealized_loss_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.0300, server_default="0.0300")
+    max_total_equity_drawdown_pct: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False, default=0.0500, server_default="0.0500")
 
 
 class ParameterVersion(Base):

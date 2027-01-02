@@ -32,6 +32,10 @@ export interface RiskState {
   dayLossPct: number;
   positionsPct: number;
   regime: Regime;
+  unrealizedLossPct?: number;
+  equityDrawdownPct?: number;
+  reconciliationBlocked?: boolean;
+  unprotectedPositionsCount?: number;
 }
 
 // ---------- AI 决策 ----------
@@ -108,6 +112,12 @@ export interface Position {
   liquidationPrice: number | null;
   closeState: CloseState;
   closeReason: CloseReason;
+  slOrderId?: number | null;
+  slExchangeOrderId?: string | null;
+  slProtectionStatus?: string;
+  slLastError?: string | null;
+  slSyncedAt?: string | null;
+  priceUpdatedAt?: string | null;
 }
 
 export type OrderStatus = "FILLED" | "WORKING" | "PARTIAL" | "CANCELED" | "FAILED";
@@ -345,6 +355,76 @@ export interface RiskLimits {
   marginModeDefault: MarginMode | null;
   maxFuturesMarginPct: number | null;
   maxFuturesGrossExposurePct: number | null;
+  maxFuturesIsolatedUnrealizedLossPct: number | null;
+  maxSpotUnrealizedLossPct: number | null;
+  maxTotalUnrealizedLossPct: number | null;
+  maxTotalEquityDrawdownPct: number | null;
+}
+
+export interface OnboardingSummary {
+  tradingMode: string;
+  status: string;
+  completed: boolean;
+  completedAt: string | null;
+  lastCheckPassed: boolean;
+}
+
+export interface OnboardingCheckItem {
+  checkKey: string;
+  level: "PASS" | "WARNING" | "BLOCKING";
+  reason: string;
+}
+
+export interface OnboardingStatus {
+  id: number;
+  accountId: number;
+  tradingMode: string;
+  status: string;
+  completedAt: string | null;
+  lastCheckPassed: boolean;
+  checks: OnboardingCheckItem[];
+  canComplete: boolean;
+}
+
+export interface ReconciliationRun {
+  id: number;
+  tradingMode: string;
+  triggerSource: string;
+  status: string;
+  severity: string;
+  discrepancyCount: number;
+  criticalCount: number;
+  resolved: boolean;
+  startedAt: string;
+  finishedAt: string | null;
+  errorMessage: string | null;
+}
+
+export interface ReconciliationItem {
+  id: number;
+  runId: number;
+  category: string;
+  symbol: string;
+  marketType: string;
+  discrepancyType: string;
+  severity: string;
+  detail: string;
+}
+
+export interface UnrealizedPnlRisk {
+  tradingMode: string;
+  maxSingleFuturesLossPct: number;
+  maxSingleSpotLossPct: number;
+  totalUnrealizedLossPct: number;
+  totalEquityDrawdownPct: number;
+  maxFuturesIsolatedUnrealizedLossPct: number;
+  maxSpotUnrealizedLossPct: number;
+  maxTotalUnrealizedLossPct: number;
+  maxTotalEquityDrawdownPct: number;
+  state: string;
+  marketDataStale: boolean;
+  breakerActive: boolean;
+  activeBreakerEventId: number | null;
 }
 
 export interface RiskLimitChange {

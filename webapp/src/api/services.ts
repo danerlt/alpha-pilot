@@ -122,6 +122,145 @@ function toWireOrder(payload: OrderTicketPayload) {
 export const riskApi = {
   state: () =>
     http<WireRiskState>("/api/risk/state").then(fromWireRiskState),
+  unrealizedPnl: () =>
+    http<{
+      trading_mode: string;
+      max_single_futures_loss_pct: number;
+      max_single_spot_loss_pct: number;
+      total_unrealized_loss_pct: number;
+      total_equity_drawdown_pct: number;
+      max_futures_isolated_unrealized_loss_pct: number;
+      max_spot_unrealized_loss_pct: number;
+      max_total_unrealized_loss_pct: number;
+      max_total_equity_drawdown_pct: number;
+      state: string;
+      market_data_stale: boolean;
+      breaker_active: boolean;
+      active_breaker_event_id: number | null;
+    }>("/api/risk/unrealized-pnl").then((w) => ({
+      tradingMode: w.trading_mode,
+      maxSingleFuturesLossPct: w.max_single_futures_loss_pct,
+      maxSingleSpotLossPct: w.max_single_spot_loss_pct,
+      totalUnrealizedLossPct: w.total_unrealized_loss_pct,
+      totalEquityDrawdownPct: w.total_equity_drawdown_pct,
+      maxFuturesIsolatedUnrealizedLossPct: w.max_futures_isolated_unrealized_loss_pct,
+      maxSpotUnrealizedLossPct: w.max_spot_unrealized_loss_pct,
+      maxTotalUnrealizedLossPct: w.max_total_unrealized_loss_pct,
+      maxTotalEquityDrawdownPct: w.max_total_equity_drawdown_pct,
+      state: w.state,
+      marketDataStale: w.market_data_stale,
+      breakerActive: w.breaker_active,
+      activeBreakerEventId: w.active_breaker_event_id,
+    })),
+};
+
+export const onboardingApi = {
+  summary: () =>
+    http<{
+      trading_mode: string;
+      status: string;
+      completed: boolean;
+      completed_at: string | null;
+      last_check_passed: boolean;
+    }>("/api/onboarding/summary").then((w) => ({
+      tradingMode: w.trading_mode,
+      status: w.status,
+      completed: w.completed,
+      completedAt: w.completed_at,
+      lastCheckPassed: w.last_check_passed,
+    })),
+  status: () =>
+    http<{
+      id: number;
+      account_id: number;
+      trading_mode: string;
+      status: string;
+      completed_at: string | null;
+      last_check_passed: boolean;
+      checks: { check_key: string; level: "PASS" | "WARNING" | "BLOCKING"; reason: string }[];
+      can_complete: boolean;
+    }>("/api/onboarding/status").then((w) => ({
+      id: w.id,
+      accountId: w.account_id,
+      tradingMode: w.trading_mode,
+      status: w.status,
+      completedAt: w.completed_at,
+      lastCheckPassed: w.last_check_passed,
+      checks: (w.checks ?? []).map((c) => ({ checkKey: c.check_key, level: c.level, reason: c.reason })),
+      canComplete: w.can_complete,
+    })),
+  selfCheck: () =>
+    http<unknown>("/api/onboarding/self-check", { method: "POST", body: JSON.stringify({}) }),
+  complete: (payload: {
+    confirmation: string;
+    checklist_ack: Record<string, boolean>;
+    ack_mainnet_real_funds?: boolean;
+    reason?: string;
+  }) =>
+    http<unknown>("/api/onboarding/complete", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
+
+export const reconciliationApi = {
+  list: () =>
+    http<
+      {
+        id: number;
+        trading_mode: string;
+        trigger_source: string;
+        status: string;
+        severity: string;
+        discrepancy_count: number;
+        critical_count: number;
+        resolved: boolean;
+        started_at: string;
+        finished_at: string | null;
+        error_message: string | null;
+      }[]
+    >("/api/reconciliation/runs?limit=20").then((rows) =>
+      rows.map((w) => ({
+        id: w.id,
+        tradingMode: w.trading_mode,
+        triggerSource: w.trigger_source,
+        status: w.status,
+        severity: w.severity,
+        discrepancyCount: w.discrepancy_count,
+        criticalCount: w.critical_count,
+        resolved: w.resolved,
+        startedAt: w.started_at,
+        finishedAt: w.finished_at,
+        errorMessage: w.error_message,
+      })),
+    ),
+  detail: (runId: number) =>
+    http<{
+      run: Record<string, unknown>;
+      items: { id: number; run_id: number; category: string; symbol: string; market_type: string; discrepancy_type: string; severity: string; detail: string }[];
+    }>(`/api/reconciliation/runs/${runId}`).then((w) => ({
+      run: w.run,
+      items: w.items.map((i) => ({
+        id: i.id,
+        runId: i.run_id,
+        category: i.category,
+        symbol: i.symbol,
+        marketType: i.market_type,
+        discrepancyType: i.discrepancy_type,
+        severity: i.severity,
+        detail: i.detail,
+      })),
+    })),
+  trigger: (dryRun = false) =>
+    http<unknown>("/api/reconciliation/run", {
+      method: "POST",
+      body: JSON.stringify({ dry_run: dryRun }),
+    }),
+  acknowledge: (runId: number, confirmation: string, reason: string) =>
+    http<unknown>(`/api/reconciliation/runs/${runId}/acknowledge`, {
+      method: "POST",
+      body: JSON.stringify({ confirmation, reason }),
+    }),
 };
 
 export const accountApi = {
@@ -143,6 +282,15 @@ export const positionsApi = {
       method: "PATCH",
       body: JSON.stringify({ stop_loss: sl, take_profit: tp }),
     }),
+  syncStopLoss: (id: string) =>
+    http<{
+      position_id: number;
+      sl_order_id: number | null;
+      sl_exchange_order_id: string | null;
+      sl_protection_status: string;
+      stop_price: number | null;
+      order_type: string | null;
+    }>(`/api/positions/${id}/sync-stop-loss`, { method: "POST" }),
 };
 
 export const ordersApi = {

@@ -37,3 +37,6 @@ class Order(Base):
     stop_loss: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     take_profit: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
     parameter_version_id: Mapped[int | None] = mapped_column(BigInteger)
+    stop_price: Mapped[float | None] = mapped_column(Numeric(20, 8), nullable=True)
+    working_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    is_protective_sl: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

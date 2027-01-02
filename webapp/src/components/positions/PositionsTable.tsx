@@ -37,15 +37,17 @@ export function PositionsTable({
   onRowClick,
   onEdit,
   onClose,
+  onSyncSl,
 }: {
   positions: Position[];
   detail?: boolean;
   onRowClick?: (p: Position) => void;
   onEdit?: (p: Position) => void;
   onClose?: (p: Position) => void;
+  onSyncSl?: (p: Position) => void;
 }) {
   const heads = detail
-    ? ["交易对", "市场", "方向", "数量", "入场", "标记", "杠杆", "保证金", "强平价", "浮盈", "收益率", "止损", "止盈", "状态", "持仓时长", "策略", "操作"]
+    ? ["交易对", "市场", "方向", "数量", "入场", "标记", "杠杆", "保证金", "强平价", "浮盈", "收益率", "止损", "止盈", "交易所止损单", "状态", "持仓时长", "策略", "操作"]
     : ["交易对", "方向", "数量", "入场", "标记", "杠杆", "浮盈", "收益率", "状态", "持仓时长"];
   return (
     <div className="-mx-[18px] -my-4 overflow-x-auto">
@@ -93,6 +95,25 @@ export function PositionsTable({
                 <td className={`${TD_MONO} ${pnlCls}`}>{fmtPct(p.pnlPct)}</td>
                 {detail && <td className={`${TD_MONO} text-rose`}>{fmt(p.sl)}</td>}
                 {detail && <td className={`${TD_MONO} text-mint`}>{fmt(p.tp)}</td>}
+                {detail && (
+                  <td className="px-3 py-3">
+                    <Pill tone={p.slProtectionStatus === "PROTECTED" ? "mint" : p.slProtectionStatus === "UNPROTECTED" ? "rose" : "amber"}>
+                      {p.slProtectionStatus ?? "PENDING"}
+                    </Pill>
+                    <div className="mt-1 font-mono text-micro text-fg-4">{p.slExchangeOrderId ?? "—"}</div>
+                    {onSyncSl && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSyncSl(p);
+                        }}
+                        className="mt-1 cursor-pointer text-micro text-mint"
+                      >
+                        重新同步止损单
+                      </button>
+                    )}
+                  </td>
+                )}
                 <td className="px-3 py-3">
                   {p.closeState === "pending_close" ? (
                     <Pill tone="amber">待平仓</Pill>

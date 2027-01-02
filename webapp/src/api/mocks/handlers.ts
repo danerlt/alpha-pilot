@@ -1089,6 +1089,75 @@ export const handlers = [
     });
     return ok({ task_id: taskId, engine: "paused" });
   }),
+  http.get("/api/onboarding/summary", async () => {
+    await delay(LATENCY);
+    return ok({ trading_mode: "testnet", status: "COMPLETED", completed: true, completed_at: new Date().toISOString(), last_check_passed: true });
+  }),
+  http.get("/api/onboarding/status", async () => {
+    await delay(LATENCY);
+    return ok({
+      id: 1, account_id: 1, trading_mode: "testnet", status: "IN_PROGRESS",
+      completed_at: null, completed_by_user_id: null, last_verified_at: null, last_verified_by_user_id: null,
+      last_check_passed: true, last_check_snapshot_json: null, checklist_ack_json: null,
+      checks: [
+        { check_key: "trading_mode_safety", level: "PASS", reason: "testnet" },
+        { check_key: "exchange_connectivity", level: "PASS", reason: "connected" },
+        { check_key: "exchange_filters_ready", level: "PASS", reason: "filters ready" },
+        { check_key: "hard_risk_limits_valid", level: "PASS", reason: "limits valid" },
+        { check_key: "initial_reconciliation", level: "PASS", reason: "severity=NONE" },
+        { check_key: "kill_switch_and_breaker_state", level: "PASS", reason: "active" },
+      ],
+      can_complete: true,
+    });
+  }),
+  http.post("/api/onboarding/self-check", async () => {
+    await delay(LATENCY);
+    return ok({
+      id: 1, account_id: 1, trading_mode: "testnet", status: "IN_PROGRESS",
+      completed_at: null, last_check_passed: true, checks: [], can_complete: true,
+    });
+  }),
+  http.post("/api/onboarding/complete", async () => {
+    await delay(LATENCY);
+    return ok({
+      id: 1, account_id: 1, trading_mode: "testnet", status: "COMPLETED",
+      completed_at: new Date().toISOString(), last_check_passed: true, checks: [], can_complete: true,
+    });
+  }),
+  http.get("/api/reconciliation/runs", async () => {
+    await delay(LATENCY);
+    return ok([]);
+  }),
+  http.get("/api/reconciliation/runs/:runId", async ({ params }) => {
+    await delay(LATENCY);
+    return ok({ run: { id: Number(params.runId) }, items: [] });
+  }),
+  http.post("/api/reconciliation/run", async () => {
+    await delay(LATENCY);
+    return ok({ run: { id: 1, status: "completed", severity: "NONE" }, items: [] });
+  }),
+  http.post("/api/reconciliation/runs/:runId/acknowledge", async ({ params }) => {
+    await delay(LATENCY);
+    return ok({ run_id: Number(params.runId), resolved: true, reverify_run_id: 2, resolved_at: new Date().toISOString() });
+  }),
+  http.get("/api/risk/unrealized-pnl", async () => {
+    await delay(LATENCY);
+    return ok({
+      trading_mode: "testnet",
+      max_single_futures_loss_pct: 0, max_single_spot_loss_pct: 0,
+      total_unrealized_loss_pct: 0, total_equity_drawdown_pct: 0,
+      max_futures_isolated_unrealized_loss_pct: 0.3, max_spot_unrealized_loss_pct: 0.08,
+      max_total_unrealized_loss_pct: 0.03, max_total_equity_drawdown_pct: 0.05,
+      state: "NORMAL", market_data_stale: false, breaker_active: false, active_breaker_event_id: null,
+    });
+  }),
+  http.post("/api/positions/:id/sync-stop-loss", async ({ params }) => {
+    await delay(LATENCY);
+    return ok({
+      position_id: Number(params.id), sl_order_id: 1, sl_exchange_order_id: "ex-1",
+      sl_protection_status: "PROTECTED", stop_price: 1, order_type: "STOP_LOSS_LIMIT",
+    });
+  }),
   http.get("/api/tasks/:taskId", async ({ params }) => {
     await delay(200);
     const result = emergencyTasks.get(String(params.taskId));

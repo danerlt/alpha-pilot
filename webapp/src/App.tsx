@@ -13,6 +13,7 @@ const Audit = lazy(() => import("./pages/Audit"));
 const Admin = lazy(() => import("./pages/Admin"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Login = lazy(() => import("./pages/Login"));
+const Onboarding = lazy(() => import("./pages/Onboarding"));
 
 function Fallback() {
   return (
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="/audit" element={<Audit />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/onboarding" element={<Onboarding />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

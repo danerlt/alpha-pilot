@@ -56,6 +56,7 @@ def _setup_scheduler() -> BackgroundScheduler:
     from src.schedulers.corporate_action_scanner import corporate_action_job
     from src.schedulers.funding_scanner import funding_job
     from src.schedulers.filter_sync_scanner import filter_sync_job
+    from src.schedulers.position_reconcile_scanner import reconcile_positions_job
 
     scheduler.add_job(
         strategy_pipeline_job, "interval",
@@ -92,6 +93,17 @@ def _setup_scheduler() -> BackgroundScheduler:
     scheduler.add_job(corporate_action_job, "interval", seconds=30, id="corporate_action", replace_existing=True)
     scheduler.add_job(funding_job, "interval", minutes=15, id="funding_sync", replace_existing=True)
     scheduler.add_job(filter_sync_job, "interval", minutes=30, id="filter_sync", replace_existing=True)
+    interval = int(getattr(cfg, "POSITION_RECONCILE_INTERVAL_SECONDS", 60) or 60)
+    interval = min(600, max(15, interval))
+    scheduler.add_job(
+        reconcile_positions_job, "interval",
+        seconds=interval, id="position_reconcile", replace_existing=True,
+        max_instances=1, coalesce=True,
+    )
+    try:
+        reconcile_positions_job(trigger_source="startup")
+    except Exception:
+        logger.exception("startup reconciliation failed (continuing)")
     scheduler.start()
     logger.info(
         "APScheduler started: strategy_loop=%dm position_monitor=%ds scoring/attribution=%dh (PG JobStore: %s)",

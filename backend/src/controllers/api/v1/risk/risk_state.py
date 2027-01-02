@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 from src.common.api_response import api_response
 from src.common.response.response_schema import Response
 from src.configs.app_configs import get_settings
-from src.controllers.dependencies import get_current_user
+from src.controllers.dependencies import get_adapter, get_current_user
 from src.db.session import get_db
 from src.schemas.risk_read import RiskLimitsOut, RiskStateOut
+from src.schemas.safety import UnrealizedPnlRiskOut
 from src.services.risk.risk_state import RiskStateService
 from src.services.system.permissions import require_permission
 
@@ -68,3 +69,33 @@ def update_risk_limits(
     )
     db.commit()
     return result
+
+
+@router.get("/unrealized-pnl", response_model=Response[UnrealizedPnlRiskOut])
+@api_response()
+def get_unrealized_pnl(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("trade.view")),
+    adapter=Depends(get_adapter),
+):
+    from src.services.risk.unrealized_pnl import UnrealizedPnlRiskService
+
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
+    snap = UnrealizedPnlRiskService(db, adapter).evaluate(account_id=1, trading_mode=mode, refresh_prices=True)
+    db.commit()
+    return {
+        "trading_mode": mode,
+        "max_single_futures_loss_pct": snap["metrics"]["max_single_futures_loss_pct"],
+        "max_single_spot_loss_pct": snap["metrics"]["max_single_spot_loss_pct"],
+        "total_unrealized_loss_pct": snap["metrics"]["total_unrealized_loss_pct"],
+        "total_equity_drawdown_pct": snap["metrics"]["total_equity_drawdown_pct"],
+        "max_futures_isolated_unrealized_loss_pct": snap["limits"]["max_futures_isolated_unrealized_loss_pct"],
+        "max_spot_unrealized_loss_pct": snap["limits"]["max_spot_unrealized_loss_pct"],
+        "max_total_unrealized_loss_pct": snap["limits"]["max_total_unrealized_loss_pct"],
+        "max_total_equity_drawdown_pct": snap["limits"]["max_total_equity_drawdown_pct"],
+        "state": snap["state"],
+        "market_data_stale": snap["market_data_stale"],
+        "breaker_active": snap["breaker_active"],
+        "active_breaker_event_id": snap["active_breaker_event_id"],
+    }

@@ -1345,6 +1345,80 @@
         }
       }
     },
+    "/api/positions/{position_id}/sync-stop-loss": {
+      "post": {
+        "tags": [
+          "positions"
+        ],
+        "summary": "Sync Stop Loss",
+        "operationId": "sync_stop_loss",
+        "parameters": [
+          {
+            "name": "position_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_ProtectiveSlSyncOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/trades": {
       "get": {
         "tags": [
@@ -3463,6 +3537,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Response_RiskLimitsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/risk/unrealized-pnl": {
+      "get": {
+        "tags": [
+          "risk"
+        ],
+        "summary": "Get Unrealized Pnl",
+        "operationId": "get_unrealized_pnl",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_UnrealizedPnlRiskOut_"
                 }
               }
             }
@@ -6614,6 +6753,627 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Response_LabEvolutionStatusRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/onboarding/summary": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding Summary",
+        "operationId": "onboarding_summary",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_OnboardingSummaryOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/onboarding/status": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding Status",
+        "operationId": "onboarding_status",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_OnboardingStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/onboarding/self-check": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding Self Check",
+        "operationId": "onboarding_self_check",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OnboardingSelfCheckRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_OnboardingStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/onboarding/complete": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding Complete",
+        "operationId": "onboarding_complete",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_OnboardingStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reconciliation/runs": {
+      "get": {
+        "tags": [
+          "reconciliation"
+        ],
+        "summary": "List Runs",
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "unresolved_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unresolved Only"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_list_ReconciliationRunRead__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reconciliation/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "reconciliation"
+        ],
+        "summary": "Get Run",
+        "operationId": "get_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_ReconciliationRunDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reconciliation/run": {
+      "post": {
+        "tags": [
+          "reconciliation"
+        ],
+        "summary": "Trigger Run",
+        "operationId": "trigger_run",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconciliationTriggerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_ReconciliationRunDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reconciliation/runs/{run_id}/acknowledge": {
+      "post": {
+        "tags": [
+          "reconciliation"
+        ],
+        "summary": "Acknowledge Run",
+        "operationId": "acknowledge_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "ap_token",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ap Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconciliationAckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response_ReconciliationAckOut_"
                 }
               }
             }
@@ -11074,6 +11834,312 @@
         "type": "object",
         "title": "NotificationSettingsUpdate"
       },
+      "OnboardingCheckItemOut": {
+        "properties": {
+          "check_key": {
+            "type": "string",
+            "title": "Check Key"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "WARNING",
+              "BLOCKING"
+            ],
+            "title": "Level"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "check_key",
+          "level",
+          "reason"
+        ],
+        "title": "OnboardingCheckItemOut"
+      },
+      "OnboardingChecklistAck": {
+        "properties": {
+          "ack_trading_mode_verified": {
+            "type": "boolean",
+            "title": "Ack Trading Mode Verified"
+          },
+          "ack_hard_limits_reviewed": {
+            "type": "boolean",
+            "title": "Ack Hard Limits Reviewed"
+          },
+          "ack_stop_loss_boundary_understood": {
+            "type": "boolean",
+            "title": "Ack Stop Loss Boundary Understood"
+          },
+          "ack_manual_recovery_required": {
+            "type": "boolean",
+            "title": "Ack Manual Recovery Required"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ack_trading_mode_verified",
+          "ack_hard_limits_reviewed",
+          "ack_stop_loss_boundary_understood",
+          "ack_manual_recovery_required"
+        ],
+        "title": "OnboardingChecklistAck"
+      },
+      "OnboardingCompleteRequest": {
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "title": "Confirmation"
+          },
+          "checklist_ack": {
+            "$ref": "#/components/schemas/OnboardingChecklistAck"
+          },
+          "ack_mainnet_real_funds": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ack Mainnet Real Funds"
+          },
+          "enabled_symbols": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingSymbolScopeItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled Symbols"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confirmation",
+          "checklist_ack"
+        ],
+        "title": "OnboardingCompleteRequest"
+      },
+      "OnboardingSelfCheckRequest": {
+        "properties": {},
+        "type": "object",
+        "title": "OnboardingSelfCheckRequest"
+      },
+      "OnboardingStatusOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "trading_mode": {
+            "type": "string",
+            "title": "Trading Mode"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completed_by_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed By User Id"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified At"
+          },
+          "last_verified_by_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified By User Id"
+          },
+          "last_check_passed": {
+            "type": "boolean",
+            "title": "Last Check Passed"
+          },
+          "last_check_snapshot_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Snapshot Json"
+          },
+          "checklist_ack_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checklist Ack Json"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCheckItemOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "can_complete": {
+            "type": "boolean",
+            "title": "Can Complete",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "trading_mode",
+          "status",
+          "last_check_passed"
+        ],
+        "title": "OnboardingStatusOut"
+      },
+      "OnboardingSummaryOut": {
+        "properties": {
+          "trading_mode": {
+            "type": "string",
+            "title": "Trading Mode"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "last_check_passed": {
+            "type": "boolean",
+            "title": "Last Check Passed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trading_mode",
+          "status",
+          "completed",
+          "last_check_passed"
+        ],
+        "title": "OnboardingSummaryOut"
+      },
+      "OnboardingSymbolScopeItem": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market_type": {
+            "type": "string",
+            "title": "Market Type"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "max_position_size_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Position Size Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "market_type"
+        ],
+        "title": "OnboardingSymbolScopeItem"
+      },
       "OrderCancelCreate": {
         "properties": {
           "confirmation": {
@@ -11748,6 +12814,66 @@
               }
             ],
             "title": "Close Reason"
+          },
+          "sl_order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Order Id"
+          },
+          "sl_exchange_order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Exchange Order Id"
+          },
+          "sl_protection_status": {
+            "type": "string",
+            "title": "Sl Protection Status",
+            "default": "PENDING"
+          },
+          "sl_last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Last Error"
+          },
+          "sl_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Synced At"
+          },
+          "price_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Updated At"
           }
         },
         "type": "object",
@@ -11796,11 +12922,423 @@
         ],
         "title": "PrecheckOut"
       },
+      "ProtectiveSlSyncOut": {
+        "properties": {
+          "position_id": {
+            "type": "integer",
+            "title": "Position Id"
+          },
+          "sl_order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Order Id"
+          },
+          "sl_exchange_order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sl Exchange Order Id"
+          },
+          "sl_protection_status": {
+            "type": "string",
+            "title": "Sl Protection Status"
+          },
+          "stop_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Price"
+          },
+          "order_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "position_id",
+          "sl_protection_status"
+        ],
+        "title": "ProtectiveSlSyncOut"
+      },
+      "ReconciliationAckOut": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "resolved": {
+            "type": "boolean",
+            "title": "Resolved"
+          },
+          "reverify_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverify Run Id"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "resolved"
+        ],
+        "title": "ReconciliationAckOut"
+      },
+      "ReconciliationAckRequest": {
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "title": "Confirmation"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confirmation",
+          "reason"
+        ],
+        "title": "ReconciliationAckRequest"
+      },
+      "ReconciliationItemRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "trading_mode": {
+            "type": "string",
+            "title": "Trading Mode"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market_type": {
+            "type": "string",
+            "title": "Market Type"
+          },
+          "discrepancy_type": {
+            "type": "string",
+            "title": "Discrepancy Type"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "local_snapshot_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Snapshot Json"
+          },
+          "exchange_snapshot_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Snapshot Json"
+          },
+          "delta_qty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Qty"
+          },
+          "delta_notional_usdt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Notional Usdt"
+          },
+          "auto_action": {
+            "type": "string",
+            "title": "Auto Action"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "account_id",
+          "trading_mode",
+          "category",
+          "symbol",
+          "market_type",
+          "discrepancy_type",
+          "severity",
+          "auto_action",
+          "detail"
+        ],
+        "title": "ReconciliationItemRead"
+      },
+      "ReconciliationRunDetailOut": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/ReconciliationRunRead"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run",
+          "items"
+        ],
+        "title": "ReconciliationRunDetailOut"
+      },
+      "ReconciliationRunRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "trading_mode": {
+            "type": "string",
+            "title": "Trading Mode"
+          },
+          "trigger_source": {
+            "type": "string",
+            "title": "Trigger Source"
+          },
+          "triggered_by_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered By User Id"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "discrepancy_count": {
+            "type": "integer",
+            "title": "Discrepancy Count"
+          },
+          "critical_count": {
+            "type": "integer",
+            "title": "Critical Count"
+          },
+          "summary_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Json"
+          },
+          "resolved": {
+            "type": "boolean",
+            "title": "Resolved"
+          },
+          "resolved_by_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By User Id"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolve_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolve Reason"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "trading_mode",
+          "trigger_source",
+          "dry_run",
+          "status",
+          "severity",
+          "discrepancy_count",
+          "critical_count",
+          "resolved",
+          "started_at"
+        ],
+        "title": "ReconciliationRunRead"
+      },
+      "ReconciliationTriggerRequest": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ReconciliationTriggerRequest"
+      },
       "ResolveBreakerCreate": {
         "properties": {
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation"
           }
         },
         "type": "object",
@@ -12658,6 +14196,112 @@
         "type": "object",
         "title": "Response[NotificationSettingsOut]"
       },
+      "Response_OnboardingStatusOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[OnboardingStatusOut]"
+      },
+      "Response_OnboardingSummaryOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[OnboardingSummaryOut]"
+      },
       "Response_OrderCancelOut_": {
         "properties": {
           "success": {
@@ -12869,6 +14513,165 @@
         },
         "type": "object",
         "title": "Response[PrecheckOut]"
+      },
+      "Response_ProtectiveSlSyncOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProtectiveSlSyncOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[ProtectiveSlSyncOut]"
+      },
+      "Response_ReconciliationAckOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationAckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[ReconciliationAckOut]"
+      },
+      "Response_ReconciliationRunDetailOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationRunDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[ReconciliationRunDetailOut]"
       },
       "Response_RiskLimitsOut_": {
         "properties": {
@@ -13611,6 +15414,59 @@
         },
         "type": "object",
         "title": "Response[TwoFaStatusOut]"
+      },
+      "Response_UnrealizedPnlRiskOut_": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnrealizedPnlRiskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[UnrealizedPnlRiskOut]"
       },
       "Response_UserRead_": {
         "properties": {
@@ -14463,6 +16319,63 @@
         "type": "object",
         "title": "Response[list[PositionRead]]"
       },
+      "Response_list_ReconciliationRunRead__": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": "0"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "成功"
+          },
+          "detailMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detailmessage"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReconciliationRunRead"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "title": "Response[list[ReconciliationRunRead]]"
+      },
       "Response_list_RiskEventRead__": {
         "properties": {
           "success": {
@@ -15029,6 +16942,50 @@
               }
             ],
             "title": "Funding Rate Open Block"
+          },
+          "max_futures_isolated_unrealized_loss_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Futures Isolated Unrealized Loss Pct"
+          },
+          "max_spot_unrealized_loss_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Spot Unrealized Loss Pct"
+          },
+          "max_total_unrealized_loss_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Total Unrealized Loss Pct"
+          },
+          "max_total_equity_drawdown_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Total Equity Drawdown Pct"
           }
         },
         "type": "object",
@@ -15070,6 +17027,26 @@
               }
             ],
             "title": "Regime"
+          },
+          "unrealized_loss_pct": {
+            "type": "number",
+            "title": "Unrealized Loss Pct",
+            "default": 0.0
+          },
+          "equity_drawdown_pct": {
+            "type": "number",
+            "title": "Equity Drawdown Pct",
+            "default": 0.0
+          },
+          "reconciliation_blocked": {
+            "type": "boolean",
+            "title": "Reconciliation Blocked",
+            "default": false
+          },
+          "unprotected_positions_count": {
+            "type": "integer",
+            "title": "Unprotected Positions Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -16814,6 +18791,105 @@
           "two_fa_enabled"
         ],
         "title": "TwoFaStatusOut"
+      },
+      "UnrealizedPnlRiskOut": {
+        "properties": {
+          "trading_mode": {
+            "type": "string",
+            "title": "Trading Mode"
+          },
+          "max_single_futures_loss_pct": {
+            "type": "number",
+            "title": "Max Single Futures Loss Pct"
+          },
+          "max_single_spot_loss_pct": {
+            "type": "number",
+            "title": "Max Single Spot Loss Pct"
+          },
+          "total_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Total Unrealized Loss Pct"
+          },
+          "total_equity_drawdown_pct": {
+            "type": "number",
+            "title": "Total Equity Drawdown Pct"
+          },
+          "max_futures_isolated_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Max Futures Isolated Unrealized Loss Pct"
+          },
+          "max_spot_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Max Spot Unrealized Loss Pct"
+          },
+          "max_total_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Max Total Unrealized Loss Pct"
+          },
+          "max_total_equity_drawdown_pct": {
+            "type": "number",
+            "title": "Max Total Equity Drawdown Pct"
+          },
+          "hard_max_futures_isolated_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Hard Max Futures Isolated Unrealized Loss Pct",
+            "default": 0.5
+          },
+          "hard_max_spot_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Hard Max Spot Unrealized Loss Pct",
+            "default": 0.15
+          },
+          "hard_max_total_unrealized_loss_pct": {
+            "type": "number",
+            "title": "Hard Max Total Unrealized Loss Pct",
+            "default": 0.05
+          },
+          "hard_max_total_equity_drawdown_pct": {
+            "type": "number",
+            "title": "Hard Max Total Equity Drawdown Pct",
+            "default": 0.1
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "market_data_stale": {
+            "type": "boolean",
+            "title": "Market Data Stale"
+          },
+          "breaker_active": {
+            "type": "boolean",
+            "title": "Breaker Active"
+          },
+          "active_breaker_event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Breaker Event Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trading_mode",
+          "max_single_futures_loss_pct",
+          "max_single_spot_loss_pct",
+          "total_unrealized_loss_pct",
+          "total_equity_drawdown_pct",
+          "max_futures_isolated_unrealized_loss_pct",
+          "max_spot_unrealized_loss_pct",
+          "max_total_unrealized_loss_pct",
+          "max_total_equity_drawdown_pct",
+          "state",
+          "market_data_stale",
+          "breaker_active"
+        ],
+        "title": "UnrealizedPnlRiskOut"
       },
       "UserCreate": {
         "properties": {

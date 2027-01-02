@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PositionsTable } from "@/components/positions/PositionsTable";
+import { ReconciliationPanel } from "@/components/positions/ReconciliationPanel";
 import { useOrders, usePositions } from "@/api/queries";
 import { usePermission } from "@/auth/permissions";
 import { qk } from "@/api/queryClient";
@@ -165,6 +166,8 @@ export default function Positions() {
           <div className="rounded-sm border border-amber/30 bg-amber-soft px-3 py-2 text-xs text-amber">{actionNote}</div>
         )}
 
+        <ReconciliationPanel />
+
         {/* 持仓表 */}
         <Card title="持仓">
           {positions.length > 0 ? (
@@ -173,6 +176,13 @@ export default function Positions() {
               detail
               onEdit={canTrade ? (p) => setEditing(p) : undefined}
               onClose={canTrade ? (p) => setClosing(p) : undefined}
+              onSyncSl={
+                canTrade
+                  ? (p) => {
+                      void positionsApi.syncStopLoss(p.id).then(reload);
+                    }
+                  : undefined
+              }
             />
           ) : (
             <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-12 text-center">

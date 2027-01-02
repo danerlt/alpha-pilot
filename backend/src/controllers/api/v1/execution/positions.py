@@ -17,7 +17,7 @@ from src.configs.app_configs import get_settings
 from src.controllers.dependencies import get_adapter, get_current_user
 from src.db.session import get_db
 from src.models.position import Position
-from src.schemas.execution_read import PositionRead, SltpOut
+from src.schemas.execution_read import PositionRead, ProtectiveSlSyncOut, SltpOut
 from src.schemas.manual_order import SltpUpdate
 from src.services.events.outbox import OutboxWriter
 from src.services.execution.manual_trade import ManualTradeService
@@ -82,6 +82,12 @@ def list_positions(
             "liquidation_price": float(p.liquidation_price) if p.liquidation_price is not None else None,
             "close_state": p.close_state,
             "close_reason": p.close_reason,
+            "sl_order_id": p.sl_order_id,
+            "sl_exchange_order_id": p.sl_exchange_order_id,
+            "sl_protection_status": p.sl_protection_status or "PENDING",
+            "sl_last_error": p.sl_last_error,
+            "sl_synced_at": p.sl_synced_at.isoformat() if p.sl_synced_at else None,
+            "price_updated_at": p.price_updated_at.isoformat() if p.price_updated_at else None,
         }
         for p in rows
     ]
@@ -107,3 +113,45 @@ def update_position_sltp(
         trading_mode=mode.value if hasattr(mode, "value") else mode,
         operator_user_id=current_admin.id,
     )
+
+
+@router.post("/{position_id}/sync-stop-loss", response_model=Response[ProtectiveSlSyncOut])
+@api_response()
+def sync_stop_loss(
+    position_id: int,
+    db: Session = Depends(get_db),
+    current_admin=Depends(require_permission("trade.manual_order")),
+):
+    from src.common.exception.errors import DBException
+    from src.common.response.response_code import ErrorCode
+    from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
+    position = db.get(Position, position_id)
+    if (
+        position is None
+        or position.account_id != 1
+        or position.trading_mode != mode
+        or position.status != PositionStatus.OPEN.value
+    ):
+        raise DBException(error_code=ErrorCode.NOT_FOUND, message=f"open position id={position_id} not found")
+    adapter = get_adapter()
+    ProtectiveStopLossService(db, adapter).ensure_stop_loss(position, replace=True)
+    db.commit()
+    order_type = None
+    stop_price = float(position.stop_loss) if position.stop_loss is not None else None
+    if position.sl_order_id:
+        from src.models.order import Order
+        row = db.get(Order, position.sl_order_id)
+        if row is not None:
+            order_type = row.order_type
+            stop_price = float(row.stop_price) if row.stop_price is not None else stop_price
+    return {
+        "position_id": position.id,
+        "sl_order_id": position.sl_order_id,
+        "sl_exchange_order_id": position.sl_exchange_order_id,
+        "sl_protection_status": position.sl_protection_status,
+        "stop_price": stop_price,
+        "order_type": order_type,
+    }

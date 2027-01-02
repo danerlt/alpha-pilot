@@ -9,6 +9,10 @@ from src.common.response.response_code import ErrorCode
 from src.core.exchange.adapter import ExchangeAdapter
 from src.models.audit_log import AuditLog
 from src.models.order import Order
+from src.services.execution.protective_stop_loss import (
+    ProtectiveStopLossService,
+    is_protective_sl_order,
+)
 
 CANCELLABLE = {OrderStatus.PENDING.value, OrderStatus.PARTIALLY_FILLED.value}
 
@@ -53,6 +57,8 @@ class OrderCancelService:
                 )
             except TypeError:
                 result = self._adapter.cancel_order(order.symbol, order.binance_order_id)
+            if is_protective_sl_order(order):
+                ProtectiveStopLossService(self._session, self._adapter).settle_protective_order(order, result)
             if result.status == "FILLED":
                 raise BusinessRuleException("订单已成交, 不可撤销", ErrorCode.ORDER_NOT_CANCELLABLE)
             order.filled_quantity = result.filled_quantity

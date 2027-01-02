@@ -41,10 +41,19 @@ def estimate_liquidation_price(*, entry: float, leverage: float, side: str) -> f
     return entry * (1.0 - 1.0 / lev + MAINT_MARGIN_RATE)
 
 
-def stop_loss_before_liquidation(*, side: str, stop_loss: float, liquidation_price: float) -> bool:
+def stop_loss_before_liquidation(*, side: str, stop_loss: float, liquidation_price: float, mark_price: float | None = None) -> bool:
+    """开仓与挂止损统一 0.5% 强平价缓冲。"""
+    if liquidation_price is None:
+        return False
     if side == "SHORT":
-        return stop_loss < liquidation_price
-    return stop_loss > liquidation_price
+        upper = liquidation_price * 0.995
+        if mark_price is not None:
+            return mark_price < stop_loss < upper
+        return stop_loss < upper
+    lower = liquidation_price * 1.005
+    if mark_price is not None:
+        return lower < stop_loss < mark_price
+    return stop_loss > lower
 
 
 def is_futures(market_type: str | None) -> bool:

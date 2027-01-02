@@ -46,6 +46,53 @@ def test_get_ticker_parses_price():
     assert t.symbol == "BTCUSDT"
 
 
+def _futures_order_raw():
+    return {
+        "orderId": 99,
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "type": "STOP_MARKET",
+        "status": "NEW",
+        "origQty": "0.01",
+        "executedQty": "0",
+        "clientOrderId": "ap_sl_1",
+        "stopPrice": "49000",
+        "positionSide": "LONG",
+    }
+
+
+def test_hedge_mode_omits_reduce_only_when_position_side_set():
+    mc = MagicMock()
+    mc.futures_create_order.return_value = _futures_order_raw()
+    a = _adapter_with_mock_client(mc)
+    a._hedge_mode = True
+    a.submit_order(OrderRequest(
+        symbol="BTCUSDT", side="SELL", order_type="STOP_MARKET",
+        quantity=0.01, stop_price=49000, client_order_id="ap_sl_1",
+        market_type="USDM_PERP", reduce_only=True, working_type="MARK_PRICE",
+        position_side="LONG",
+    ), retry_on_transient=False)
+    kwargs = mc.futures_create_order.call_args.kwargs
+    assert kwargs["positionSide"] == "LONG"
+    assert "reduceOnly" not in kwargs
+
+
+def test_one_way_sends_reduce_only_without_position_side():
+    mc = MagicMock()
+    mc.futures_create_order.return_value = _futures_order_raw()
+    a = _adapter_with_mock_client(mc)
+    a._hedge_mode = False
+    a.submit_order(OrderRequest(
+        symbol="BTCUSDT", side="SELL", order_type="STOP_MARKET",
+        quantity=0.01, stop_price=49000, client_order_id="ap_sl_1",
+        market_type="USDM_PERP", reduce_only=True, working_type="MARK_PRICE",
+        position_side="LONG",
+    ), retry_on_transient=False)
+    kwargs = mc.futures_create_order.call_args.kwargs
+    assert kwargs.get("reduceOnly") is True
+    assert "positionSide" not in kwargs
+
+
 def test_submit_order_returns_order_result():
     mc = MagicMock()
     mc.create_order.return_value = {
@@ -134,7 +181,7 @@ def test_permissions_mainnet_reads_api_key_restrictions():
     }
     a = _adapter_mode(mc, "mainnet")
     perms = a.get_account_permissions()
-    assert perms == {"read": True, "trade": True, "withdraw": False}
+    assert perms == {"read": True, "trade": True, "withdraw": False, "futures": False}
     mc.get_account_api_permissions.assert_called_once()
     mc.get_account.assert_not_called()
 
@@ -153,7 +200,7 @@ def test_permissions_testnet_never_reports_withdraw_from_account_state():
     mc = MagicMock()
     mc.get_account.return_value = {"canTrade": True, "canWithdraw": True}
     a = _adapter_mode(mc, "testnet")
-    assert a.get_account_permissions() == {"read": True, "trade": True, "withdraw": False}
+    assert a.get_account_permissions() == {"read": True, "trade": True, "withdraw": False, "futures": True}
     mc.get_account_api_permissions.assert_not_called()
 
 

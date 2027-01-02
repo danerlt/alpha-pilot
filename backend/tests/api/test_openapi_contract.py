@@ -67,7 +67,11 @@ def test_risk_state_endpoint(engine_and_client=None):
         body = r.json()
         assert body["success"] is True
         assert body["data"]["state"] in {"OK", "WARN", "HALTED"}
-        assert set(body["data"]) == {"state", "day_loss_pct", "positions_pct", "regime"}
+        assert set(body["data"]) >= {"state", "day_loss_pct", "positions_pct", "regime"}
+        assert "unrealized_loss_pct" in body["data"]
+        assert "equity_drawdown_pct" in body["data"]
+        assert "reconciliation_blocked" in body["data"]
+        assert "unprotected_positions_count" in body["data"]
     finally:
         app.dependency_overrides.clear()
 

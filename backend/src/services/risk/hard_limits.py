@@ -31,6 +31,17 @@ HARD_LIMIT_KEYS = {
     "funding_rate_open_block",
     "default_leverage_crypto",
     "default_leverage_stock_token",
+    "max_futures_isolated_unrealized_loss_pct",
+    "max_spot_unrealized_loss_pct",
+    "max_total_unrealized_loss_pct",
+    "max_total_equity_drawdown_pct",
+}
+
+UPNL_BOUNDS = {
+    "max_futures_isolated_unrealized_loss_pct": (0.05, 0.50),
+    "max_spot_unrealized_loss_pct": (0.02, 0.15),
+    "max_total_unrealized_loss_pct": (0.005, 0.05),
+    "max_total_equity_drawdown_pct": (0.01, 0.10),
 }
 
 RUNTIME_BLOCKED_HARD_KEYS = {
@@ -60,6 +71,10 @@ def read_limits(session: Session) -> dict:
         "max_futures_margin_pct": float(profile.max_futures_margin_pct) if profile else 0.15,
         "max_futures_gross_exposure_pct": float(profile.max_futures_gross_exposure_pct) if profile else 0.5,
         "funding_rate_open_block": float(profile.funding_rate_open_block) if profile else 0.001,
+        "max_futures_isolated_unrealized_loss_pct": float(profile.max_futures_isolated_unrealized_loss_pct) if profile else 0.30,
+        "max_spot_unrealized_loss_pct": float(profile.max_spot_unrealized_loss_pct) if profile else 0.08,
+        "max_total_unrealized_loss_pct": float(profile.max_total_unrealized_loss_pct) if profile else 0.03,
+        "max_total_equity_drawdown_pct": float(profile.max_total_equity_drawdown_pct) if profile else 0.05,
     }
 
 
@@ -83,8 +98,31 @@ def update_limits(
     if unknown:
         raise BusinessRuleException(f"不支持的硬风控键: {sorted(unknown)}", ErrorCode.PARAM_ERROR)
 
+    from src.common.numeric import validate_finite_number
+
+    for key, value in changes.items():
+        if key == "margin_mode_default":
+            continue
+        integer_only = key == "max_consecutive_losses"
+        num = validate_finite_number(value, field=key, integer_only=integer_only)
+        if key in UPNL_BOUNDS:
+            lo, hi = UPNL_BOUNDS[key]
+            if num < lo:
+                raise BusinessRuleException(f"{key} 低于下限", ErrorCode.VALIDATION_ERROR)
+            if num > hi:
+                raise BusinessRuleException(f"{key} 超过硬红线", ErrorCode.RISK_REJECTED)
+
     before = read_limits(session)
     profile = risk_profile_crud.find_active(session)
+    profile_keys = {
+        "max_leverage_crypto", "max_leverage_stock_token", "margin_mode_default",
+        "max_futures_margin_pct", "max_futures_gross_exposure_pct", "funding_rate_open_block",
+        "default_leverage_crypto", "default_leverage_stock_token",
+        *UPNL_BOUNDS.keys(),
+    }
+    if profile is None and (set(changes) & profile_keys):
+        from src.common.exception.errors import ServiceException
+        raise ServiceException("未找到激活的风控配置模板", ErrorCode.NOT_FOUND)
     from src.configs.app_configs import get_app_config as get_base_settings
 
     fernet = build_fernet(get_base_settings().APP_CONFIG_MASTER_KEY)

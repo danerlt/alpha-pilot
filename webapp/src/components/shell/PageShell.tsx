@@ -4,6 +4,7 @@ import { Topbar } from "./Topbar";
 import { CommandPalette } from "./CommandPalette";
 import { ChatDrawer } from "@/components/agent/ChatDrawer";
 import { EngineBanner } from "@/components/risk/EngineBanner";
+import { OnboardingBanner } from "@/components/risk/OnboardingBanner";
 
 export function PageShell({
   title,
@@ -47,6 +48,7 @@ export function PageShell({
         />
         <div className={`flex-1 overflow-auto ${padded ? "p-6" : ""}`}>
           <EngineBanner />
+          <OnboardingBanner />
           {children}
         </div>
       </div>

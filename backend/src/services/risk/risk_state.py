@@ -60,11 +60,38 @@ class RiskStateService:
             )
             state = "WARN" if day_loss_pct <= warn_threshold else "OK"
 
+        ks = KillSwitchService(self._session)
+        unprotected = sum(1 for p in open_positions if (p.sl_protection_status or "") == "UNPROTECTED")
+        recon_blocked = ks.has_unresolved_reconciliation_critical(account_id=account_id, trading_mode=trading_mode)
+        upnl_halt = ks.has_unresolved_unrealized_pnl_breaker(account_id=account_id, trading_mode=trading_mode)
+        if recon_blocked or upnl_halt or unprotected:
+            state = "HALTED"
+            halted = True
+        unrealized_loss_pct = 0.0
+        equity_drawdown_pct = 0.0
+        try:
+            from src.controllers.dependencies import get_adapter
+            from src.services.risk.unrealized_pnl import UnrealizedPnlRiskService
+
+            snap_upnl = UnrealizedPnlRiskService(self._session, get_adapter()).evaluate(
+                account_id=account_id, trading_mode=trading_mode, refresh_prices=False,
+            )
+            unrealized_loss_pct = float(snap_upnl["metrics"]["total_unrealized_loss_pct"])
+            equity_drawdown_pct = float(snap_upnl["metrics"]["total_equity_drawdown_pct"])
+            if snap_upnl.get("state") == "WARN" and state == "OK":
+                state = "WARN"
+        except Exception:
+            pass
+
         return {
             "state": state,
             "day_loss_pct": day_loss_pct,
             "positions_pct": positions_pct,
             "regime": regime,
+            "unrealized_loss_pct": unrealized_loss_pct,
+            "equity_drawdown_pct": equity_drawdown_pct,
+            "reconciliation_blocked": recon_blocked,
+            "unprotected_positions_count": unprotected,
         }
 
     def publish(self, *, trading_mode: str, account_id: int = 1, trace_id: str) -> dict:

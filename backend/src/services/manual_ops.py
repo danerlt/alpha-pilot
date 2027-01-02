@@ -113,11 +113,34 @@ class ManualOpsService:
         risk_event_id: int,
         reason: str,
         operator_user_id: int,
+        trading_mode: str | None = None,
+        account_id: int = 1,
+        confirmation: str | None = None,
+        operator_role: str | None = None,
+        live_metrics: dict | None = None,
     ) -> bool:
-        """标记 risk_event resolved=True (解除熔断)。"""
+        """标记 risk_event resolved=True (解除熔断)。跨模式/跨账户按不存在处理。"""
+        from src.common.exception.errors import BusinessRuleException, ServiceException
+        from src.common.response.response_code import ErrorCode
+        from src.services.system.permissions import has_permission
+
         event = self._session.get(RiskEvent, risk_event_id)
         if event is None:
             return False
+        if trading_mode is not None and (event.trading_mode != trading_mode or event.account_id != account_id):
+            return False
+        if event.event_type == "RECONCILIATION_CRITICAL":
+            raise ServiceException("对账严重差异必须经对账确认接口复核解除", ErrorCode.RECONCILIATION_BLOCKED)
+        if event.event_type == "UNREALIZED_PNL_CIRCUIT_BREAKER":
+            if operator_role is not None and not has_permission(operator_role, "risk.edit_hard_limits"):
+                raise ServiceException("权限不足", ErrorCode.FORBIDDEN)
+            if confirmation != "RESOLVE BREAKER":
+                raise BusinessRuleException("解除浮亏熔断须确认 RESOLVE BREAKER", ErrorCode.PARAM_ERROR)
+            from src.services.risk.unrealized_pnl import UnrealizedPnlRiskService
+
+            svc = UnrealizedPnlRiskService(self._session, self._adapter)
+            if not svc.can_resolve(account_id=event.account_id, trading_mode=event.trading_mode):
+                raise ServiceException("未实现盈亏指标尚未回落到阈值的 90% 以下", ErrorCode.UNREALIZED_PNL_BREAKER)
         event.resolved = True
         event.resolved_at = datetime.now(tz=timezone.utc)
         self._audit_and_emit(

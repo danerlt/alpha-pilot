@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Literal
 
 from binance.client import Client
@@ -29,6 +30,8 @@ from src.core.exchange.retry import (
 )
 from src.core.exchange.types import (
     ExchangeFilters,
+    ExchangeFuturesPosition,
+    ExchangeSpotBalance,
     FundingIncome,
     FuturesMetrics,
     FuturesWallet,
@@ -47,6 +50,11 @@ _BINANCE_MARGIN_TYPE_MAP = {
     "CROSS": "CROSSED",
     "CROSSED": "CROSSED",
 }
+
+
+def fmt_decimal(val) -> str:
+    """非科学计数法字符串，杜绝 1e-05 触发币安 -1100。"""
+    return format(Decimal(str(val)).normalize(), "f")
 
 
 def to_binance_margin_type(margin_mode: str) -> str:
@@ -95,6 +103,7 @@ class BinanceAdapter(ExchangeAdapter):
         self._client = _client_override or Client(api_key, api_secret, testnet=testnet)
         # Binance weight limit: 1200/min → refill 20/s.
         self._limiter = RateLimiter(capacity=1200, refill_per_second=20)
+        self._hedge_mode: bool | None = None
 
     @property
     def trading_mode(self) -> Literal["testnet", "mainnet"]:
@@ -222,30 +231,48 @@ class BinanceAdapter(ExchangeAdapter):
     # Orders
     # --------------------------------------------------------------
 
+    def submit_order(self, request: OrderRequest, *, retry_on_transient: bool = True) -> OrderResult:
+        if retry_on_transient:
+            return self._submit_order_retrying(request)
+        return self._submit_order_once(request)
+
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
-    def submit_order(self, request: OrderRequest) -> OrderResult:
+    def _submit_order_retrying(self, request: OrderRequest) -> OrderResult:
+        return self._submit_order_once(request)
+
+    def _submit_order_once(self, request: OrderRequest) -> OrderResult:
         self._limiter.acquire(1)
         kwargs = {
             "symbol": request.symbol,
             "side": request.side,
             "type": request.order_type,
-            "quantity": request.quantity,
+            "quantity": fmt_decimal(request.quantity),
         }
-        if request.order_type == "LIMIT":
-            kwargs["timeInForce"] = "GTC"
-            kwargs["price"] = request.price
+        if request.order_type in {"LIMIT", "STOP_LOSS_LIMIT"}:
+            kwargs["timeInForce"] = request.time_in_force or "GTC"
+            if request.price is not None:
+                kwargs["price"] = fmt_decimal(request.price)
+        if request.stop_price is not None:
+            kwargs["stopPrice"] = fmt_decimal(request.stop_price)
+        if request.working_type:
+            kwargs["workingType"] = request.working_type
         if request.client_order_id:
             kwargs["newClientOrderId"] = request.client_order_id
         try:
             if request.market_type == "SPOT":
                 raw = self._client.create_order(**kwargs)
             else:
-                if request.reduce_only:
+                hedge_side = self.is_hedge_mode() and request.position_side in {"LONG", "SHORT"}
+                if hedge_side:
+                    kwargs["positionSide"] = request.position_side
+                elif request.reduce_only:
                     kwargs["reduceOnly"] = True
+                if request.close_position:
+                    kwargs["closePosition"] = True
                 raw = self._client.futures_create_order(**kwargs)
         except Exception as e:
             raise _map_binance_error(e) from e
-        return self._parse_order(raw)
+        return self._parse_order(raw, market_type=request.market_type)
 
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
     def get_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
@@ -257,7 +284,21 @@ class BinanceAdapter(ExchangeAdapter):
                 raw = self._client.futures_get_order(symbol=symbol, orderId=int(exchange_order_id))
         except Exception as e:
             raise _map_binance_error(e) from e
-        return self._parse_order(raw)
+        return self._parse_order(raw, market_type=market_type)
+
+    def get_order_by_client_id(self, symbol: str, client_order_id: str, *, market_type: str = "SPOT") -> OrderResult | None:
+        self._limiter.acquire(1)
+        try:
+            if market_type == "SPOT":
+                raw = self._client.get_order(symbol=symbol, origClientOrderId=client_order_id)
+            else:
+                raw = self._client.futures_get_order(symbol=symbol, origClientOrderId=client_order_id)
+        except Exception as e:
+            mapped = _map_binance_error(e)
+            if "-2013" in str(e) or "Order does not exist" in str(e):
+                return None
+            raise mapped from e
+        return self._parse_order(raw, market_type=market_type)
 
     @with_retry(retries=3, base_delay=0.5, max_delay=8.0)
     def cancel_order(self, symbol: str, exchange_order_id: str, *, market_type: str = "SPOT") -> OrderResult:
@@ -269,7 +310,20 @@ class BinanceAdapter(ExchangeAdapter):
                 raw = self._client.futures_cancel_order(symbol=symbol, orderId=int(exchange_order_id))
         except Exception as e:
             raise _map_binance_error(e) from e
-        return self._parse_order(raw)
+        return self._parse_order(raw, market_type=market_type)
+
+    def is_hedge_mode(self) -> bool:
+        if self._hedge_mode is not None:
+            return self._hedge_mode
+        try:
+            self._limiter.acquire(1)
+            raw = self._client.futures_get_position_mode()
+            dual = raw.get("dualSidePosition") if isinstance(raw, dict) else raw
+            self._hedge_mode = bool(dual) and str(dual).lower() not in {"false", "0"}
+        except Exception:
+            logger.warning("futures_get_position_mode failed; assume one-way", exc_info=True)
+            self._hedge_mode = False
+        return self._hedge_mode
 
     # --------------------------------------------------------------
     # Account
@@ -310,12 +364,20 @@ class BinanceAdapter(ExchangeAdapter):
                     "read": bool(perm.get("enableReading", True)),
                     "trade": bool(perm.get("enableSpotAndMarginTrading")),
                     "withdraw": bool(perm.get("enableWithdrawals")),
+                    "futures": bool(perm.get("enableFutures")),
                 }
             raw = self._client.get_account()
+            futures_ok = False
+            try:
+                self._client.futures_account_balance()
+                futures_ok = True
+            except Exception:
+                futures_ok = False
             return {
                 "read": True,
                 "trade": bool(raw.get("canTrade")),
                 "withdraw": False,
+                "futures": futures_ok,
             }
         except Exception:
             logger.warning("get_account_permissions failed (non-fatal)", exc_info=True)
@@ -416,13 +478,67 @@ class BinanceAdapter(ExchangeAdapter):
             logger.warning("get_funding_income failed (non-fatal)", exc_info=True)
             return []
 
-    def list_open_orders(self, *, market_type: str = "SPOT") -> list[OrderResult]:
+    def list_open_orders(self, *, market_type: str = "SPOT", raise_on_error: bool = False) -> list[OrderResult]:
         try:
             self._limiter.acquire(5)
             raw = self._client.get_open_orders() if market_type == "SPOT" else self._client.futures_get_open_orders()
-            return [self._parse_order(item) for item in raw or []]
-        except Exception:
+            return [self._parse_order(item, market_type=market_type) for item in raw or []]
+        except Exception as e:
             logger.warning("list_open_orders failed (non-fatal)", exc_info=True)
+            if raise_on_error:
+                raise _map_binance_error(e) from e
+            return []
+
+    def get_spot_balances(self, assets: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeSpotBalance]:
+        wanted = set(assets or ["BTC", "ETH", "USDT"])
+        try:
+            self._limiter.acquire(10)
+            raw = self._client.get_account()
+            out: list[ExchangeSpotBalance] = []
+            for row in raw.get("balances") or []:
+                asset = str(row.get("asset") or "")
+                if asset not in wanted:
+                    continue
+                free = float(row.get("free") or 0)
+                locked = float(row.get("locked") or 0)
+                out.append(ExchangeSpotBalance(asset=asset, free=free, locked=locked, total=free + locked))
+            return out
+        except Exception as e:
+            logger.warning("get_spot_balances failed (non-fatal)", exc_info=True)
+            if raise_on_error:
+                raise _map_binance_error(e) from e
+            return []
+
+    def get_futures_positions(self, symbols: list[str] | None = None, *, raise_on_error: bool = False) -> list[ExchangeFuturesPosition]:
+        wanted = set(symbols or ["BTCUSDT", "ETHUSDT"])
+        try:
+            self._limiter.acquire(5)
+            rows = self._client.futures_position_information()
+            out: list[ExchangeFuturesPosition] = []
+            for row in rows or []:
+                symbol = str(row.get("symbol") or "")
+                amt = float(row.get("positionAmt") or 0)
+                if symbol not in wanted or abs(amt) <= 0:
+                    continue
+                margin_raw = str(row.get("marginType") or "isolated").upper()
+                margin_mode = "CROSS" if margin_raw in {"CROSS", "CROSSED"} else "ISOLATED"
+                out.append(ExchangeFuturesPosition(
+                    symbol=symbol,
+                    position_side="LONG" if amt > 0 else "SHORT",
+                    quantity=abs(amt),
+                    entry_price=float(row.get("entryPrice") or 0),
+                    mark_price=float(row.get("markPrice") or 0),
+                    unrealized_pnl=float(row.get("unRealizedProfit") or 0),
+                    leverage=float(row.get("leverage") or 1),
+                    margin_mode=margin_mode,  # type: ignore[arg-type]
+                    isolated_margin=float(row.get("isolatedMargin") or 0),
+                    liquidation_price=float(row.get("liquidationPrice") or 0),
+                ))
+            return out
+        except Exception as e:
+            logger.warning("get_futures_positions failed (non-fatal)", exc_info=True)
+            if raise_on_error:
+                raise _map_binance_error(e) from e
             return []
 
     # --------------------------------------------------------------
@@ -430,7 +546,7 @@ class BinanceAdapter(ExchangeAdapter):
     # --------------------------------------------------------------
 
     @staticmethod
-    def _parse_order(raw: dict) -> OrderResult:
+    def _parse_order(raw: dict, *, market_type: str = "SPOT") -> OrderResult:
         filled = float(raw.get("executedQty", 0) or 0)
         quote = float(raw.get("cummulativeQuoteQty", 0) or raw.get("cumQuote", 0) or 0)
         avg_price = quote / filled if filled > 0 and quote > 0 else None
@@ -440,19 +556,49 @@ class BinanceAdapter(ExchangeAdapter):
             except (TypeError, ValueError):
                 avg_price = None
         status = raw.get("status", "NEW")
+        if status == "EXPIRED_IN_MATCH":
+            status = "EXPIRED"
+        elif status == "PENDING_CANCEL":
+            status = "NEW"
         if status not in {"NEW", "FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
             status = "NEW"
         order_type = raw.get("type", "MARKET")
-        if order_type not in {"MARKET", "LIMIT"}:
+        if order_type not in {"MARKET", "LIMIT", "STOP_MARKET", "STOP_LOSS_LIMIT", "TAKE_PROFIT_MARKET"}:
             order_type = "MARKET"
+        stop_raw = raw.get("stopPrice")
+        stop_price = None
+        if stop_raw not in (None, "", "0", "0.0"):
+            try:
+                parsed_stop = float(stop_raw)
+                if parsed_stop > 0:
+                    stop_price = parsed_stop
+            except (TypeError, ValueError):
+                stop_price = None
+        pos_side = raw.get("positionSide")
+        if pos_side not in {"LONG", "SHORT"}:
+            pos_side = None
+        price_val = None
+        if raw.get("price") not in (None, "", "0", "0.0"):
+            try:
+                price_val = float(raw.get("price"))
+            except (TypeError, ValueError):
+                price_val = None
+        mt = market_type if market_type in {"SPOT", "USDM_PERP", "USDM_DELIVERY"} else "SPOT"
         return OrderResult(
             exchange_order_id=str(raw["orderId"]),
             symbol=raw["symbol"],
             side=raw["side"],
-            order_type=order_type,
-            status=status,
+            order_type=order_type,  # type: ignore[arg-type]
+            status=status,  # type: ignore[arg-type]
             requested_quantity=float(raw.get("origQty", 0) or 0),
             filled_quantity=filled,
             avg_fill_price=avg_price,
             client_order_id=raw.get("clientOrderId"),
+            market_type=mt,  # type: ignore[arg-type]
+            stop_price=stop_price,
+            reduce_only=bool(raw.get("reduceOnly", False)),
+            close_position=bool(raw.get("closePosition", False)),
+            working_type=raw.get("workingType"),
+            position_side=pos_side,  # type: ignore[arg-type]
+            price=price_val,
         )

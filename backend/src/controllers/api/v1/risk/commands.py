@@ -150,10 +150,23 @@ def resolve_breaker(
     db: Session = Depends(get_db),
     current_admin=Depends(require_permission("trade.engine_toggle")),
 ):
+    from src.models.risk_event import RiskEvent
+    from src.services.system.permissions import has_permission
+
+    settings = get_settings()
+    mode = settings.TRADING_MODE.value if hasattr(settings.TRADING_MODE, "value") else settings.TRADING_MODE
+    event = db.get(RiskEvent, event_id)
+    if event is None or event.trading_mode != mode or event.account_id != 1:
+        raise DBException(error_code=ErrorCode.NOT_FOUND, message="risk_event not found")
+    if event.event_type == "UNREALIZED_PNL_CIRCUIT_BREAKER" and not has_permission(current_admin.role, "risk.edit_hard_limits"):
+        from src.common.exception.errors import ServiceException
+        raise ServiceException("权限不足", ErrorCode.FORBIDDEN)
     svc = ManualOpsService(db, _adapter(), outbox=OutboxWriter())
     ok = svc.manual_resolve_circuit_breaker(
         risk_event_id=event_id, reason=body.reason,
         operator_user_id=current_admin.id,
+        trading_mode=mode, account_id=1,
+        confirmation=body.confirmation, operator_role=current_admin.role,
     )
     if ok:
         _publish_risk_state(db, trace=f"resolve_breaker:{event_id}")

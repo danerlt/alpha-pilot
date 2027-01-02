@@ -124,6 +124,9 @@ class RedisConfig(BaseSettings):
 class SchedulerConfig(BaseSettings):
     STRATEGY_LOOP_INTERVAL_MINUTES: int = Field(default=15)
     POSITION_MONITOR_INTERVAL_SECONDS: int = Field(default=10)
+    POSITION_RECONCILE_INTERVAL_SECONDS: int = Field(default=60, description="持仓对账周期秒, 允许 [15, 600]")
+    AUTO_CLOSE_ON_UNPROTECTED_SL: bool = Field(default=True)
+    SPOT_SL_LIMIT_SLIPPAGE_PCT: float = Field(default=0.005)
     APSCHEDULER_JOBS_TABLE: str = Field(default="apscheduler_jobs")
     TASK_QUEUE_KEY: str = Field(default="alphapilot:tasks")
     EVENT_BUS_CHANNEL: str = Field(default="alphapilot:events")
