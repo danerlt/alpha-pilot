@@ -324,6 +324,80 @@ export const auditApi = {
     http<WireReport[]>("/api/reports").then((ws) => ws.map(fromWireReport)),
 };
 
+export interface WireTradingAgentListItem {
+  id: number;
+  name: string;
+  status: string;
+  current_version_id: number | null;
+  created_by: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WireTradingAgentMemory {
+  id: number;
+  content: string;
+  created_by: number | null;
+  created_at: string | null;
+  belongs_to_version: boolean;
+}
+
+export interface WireTradingAgentVersion {
+  id: number;
+  agent_id: number;
+  version_no: number;
+  parent_version_id: number | null;
+  prompt: string;
+  thesis: string;
+  symbols: string[];
+  market_types: string[];
+  timeframe: string;
+  tools: string[];
+  capital_quota: number;
+  spec_hash: string;
+  created_by: number | null;
+  created_at: string | null;
+  source_draft_id: number | null;
+}
+
+export interface WireTradingAgentDetail {
+  id: number;
+  name: string;
+  status: string;
+  current_version_id: number | null;
+  current_version: WireTradingAgentVersion | null;
+  memories: WireTradingAgentMemory[];
+  memory_note: string;
+  created_by: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WireTradingAgentDraft {
+  id: number;
+  session_id: number;
+  agent_id: number | null;
+  base_version_id: number | null;
+  spec: Record<string, unknown>;
+  diff: Array<{ field: string; old: unknown; new: unknown; change: string }>;
+  status: string;
+  created_by: number | null;
+  created_at: string | null;
+}
+
+export interface WireTradingAgentSession {
+  session_id: number;
+  agent_id: number | null;
+  messages: Array<{
+    id: number;
+    role: string;
+    content: string;
+    draft_id: number | null;
+    draft: WireTradingAgentDraft | null;
+    occurred_at: string | null;
+  }>;
+}
+
 export const agentApi = {
   history: (limit = 20) =>
     http<WireAgentHistoryItem[]>(`/api/agent/history?limit=${limit}`),
@@ -332,6 +406,31 @@ export const agentApi = {
       `/api/agent/actions/${actionId}/confirm`,
       { method: "POST" },
     ),
+  session: (sessionId: string | number) =>
+    http<WireTradingAgentSession>(`/api/agent/sessions/${sessionId}`),
+  tradingAgents: () => http<WireTradingAgentListItem[]>("/api/agent/trading-agents"),
+  tradingAgent: (agentId: string | number) =>
+    http<WireTradingAgentDetail>(`/api/agent/trading-agents/${agentId}`),
+  tradingAgentVersions: (agentId: string | number) =>
+    http<WireTradingAgentVersion[]>(`/api/agent/trading-agents/${agentId}/versions`),
+  saveDraft: (draftId: string | number) =>
+    http<{
+      agent_id: number;
+      version_id: number;
+      version_no: number;
+      parent_version_id: number | null;
+      spec_hash: string;
+      draft_id: number;
+      status: string;
+    }>(`/api/agent/drafts/${draftId}/save`, { method: "POST" }),
+  discardDraft: (draftId: string | number) =>
+    http<{ draft_id: number; status: string }>(`/api/agent/drafts/${draftId}/discard`, {
+      method: "POST",
+    }),
+  submitVersionToLab: (versionId: string | number) =>
+    http<WireLabCandidate>(`/api/agent/trading-agent-versions/${versionId}/submit-lab`, {
+      method: "POST",
+    }).then(fromWireLabCandidate),
 };
 
 export const adminApi = {

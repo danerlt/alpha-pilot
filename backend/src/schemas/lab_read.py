@@ -31,6 +31,7 @@ class LabCandidateRead(BaseModel):
     sample_scope: dict[str, Any] | None = None
     sample_count: int | None = None
     generated_at: str | None = None
+    agent_version_id: int | None = None
 
 
 class LabHistoryItemRead(BaseModel):

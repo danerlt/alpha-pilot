@@ -1,12 +1,14 @@
 /**
- * Pilot AI 对话抽屉（handoff/02 P10，后端 P3 接真）—— Ctrl/⌘+J 或顶栏按钮唤起。
- * SSE 流式（tool_call→delta→done）+ 会话历史 + pending action 人工确认（admin）。
+ * Pilot AI 对话抽屉 —— 多轮会话、草稿 Diff、人工保存版本，以及实验室一键入口。
+ * 会话展示只读 /api/agent/sessions/{id}，不读旧的 /api/agent/history。
  */
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { BrainCircuit, Check, Loader2, Send, X } from "lucide-react";
-import type { ChatMessage } from "@/api/types";
+import type { ChatMessage, LabCandidate, LabSlot } from "@/api/types";
 import { agentApi } from "@/api/services";
-import { streamAgentChat } from "@/api/agentStream";
+import { streamAgentChat, type AgentDraftEvent } from "@/api/agentStream";
+import { labApi } from "@/api/services";
 import { stream } from "@/api/stream";
 import { Pill } from "@/components/ui/atoms";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -14,9 +16,25 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 const QUICK = [
   "当前持仓风险敞口多大？",
   "解释最近一次决策",
-  "今天为什么没有开仓？",
+  "帮我生成一个 BTC/ETH 交易智能体草稿",
   "帮我收紧日亏损阈值",
 ];
+
+const SESSION_KEY = "ap.pilot.session_id";
+
+type DraftCard = AgentDraftEvent & { status: string; savedVersionId?: number };
+
+function formatDiffValue(value: unknown): string {
+  if (value == null || value === "") return "—";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
 
 export function ChatDrawer({
   open,
@@ -28,45 +46,105 @@ export function ChatDrawer({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [sessionId, setSessionId] = useState<number | null>(null);
+  const [agentId, setAgentId] = useState<number | null>(null);
+  const [agents, setAgents] = useState<Array<{ id: number; name: string }>>([]);
+  const [draft, setDraft] = useState<DraftCard | null>(null);
+  const [savedVersionId, setSavedVersionId] = useState<number | null>(null);
+  const [candidate, setCandidate] = useState<LabCandidate | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [memoryNote, setMemoryNote] = useState<string | null>(null);
+  const [memories, setMemories] = useState<Array<{ id: number; content: string }>>([]);
   const [confirming, setConfirming] = useState<{ msgId: string; actionId: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    null | "save" | "discard" | "submit" | "start" | "canary" | "live" | "rollback"
+  >(null);
+  const [rollbackSlot, setRollbackSlot] = useState<LabSlot | "">("");
+  const [rollbackReason, setRollbackReason] = useState("drawer rollback");
   const bodyRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<(() => void) | null>(null);
   const seqRef = useRef(0);
 
-  // 首次打开加载会话历史
   useEffect(() => {
-    if (!open || historyLoaded) return;
-    setHistoryLoaded(true);
+    if (!open) return;
+    agentApi.tradingAgents().then((rows) => {
+      setAgents(rows.map((r) => ({ id: r.id, name: r.name })));
+    }).catch(() => {});
+    const stored = sessionStorage.getItem(SESSION_KEY);
+    if (!stored) return;
+    const sid = Number(stored);
+    if (!Number.isFinite(sid)) return;
     agentApi
-      .history()
-      .then((items) => {
-        const restored: ChatMessage[] = [];
-        // 后端按时间倒序，恢复为正序对话
-        [...items].reverse().forEach((it) => {
-          restored.push({ id: `h_${it.invocation_id}_u`, role: "user", text: it.message });
-          restored.push({
-            id: `h_${it.invocation_id}_a`,
-            role: "assistant",
-            text: it.answer,
-            tools: (it.tools ?? []).map((name) => ({ name, status: "done" as const })),
-            pendingAction:
-              it.pending_action_id != null
-                ? { id: String(it.pending_action_id), label: "待确认的配置修改" }
-                : undefined,
+      .session(sid)
+      .then((payload) => {
+        setSessionId(payload.session_id);
+        setAgentId(payload.agent_id);
+        const restored: ChatMessage[] = payload.messages.map((m) => ({
+          id: `s_${m.id}`,
+          role: m.role === "user" ? "user" : "assistant",
+          text: m.content,
+        }));
+        setMessages(restored);
+        const lastDraft = [...payload.messages].reverse().find((m) => m.draft)?.draft;
+        if (lastDraft) {
+          setDraft({
+            draft_id: lastDraft.id,
+            session_id: lastDraft.session_id,
+            base_version_id: lastDraft.base_version_id,
+            spec: lastDraft.spec,
+            diff: lastDraft.diff,
+            status: lastDraft.status,
           });
-        });
-        // 历史异步回填不得覆盖已在进行的对话
-        setMessages((m) => (m.length > 0 ? m : restored));
+        }
       })
-      .catch(() => {});
-  }, [open, historyLoaded]);
+      .catch(() => {
+        sessionStorage.removeItem(SESSION_KEY);
+      });
+  }, [open]);
 
   useEffect(() => {
-    bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
-  }, [messages]);
+    if (!agentId) {
+      setMemories([]);
+      setMemoryNote(null);
+      return;
+    }
+    agentApi.tradingAgent(agentId).then((detail) => {
+      setMemoryNote(detail.memory_note);
+      setMemories(detail.memories.map((m) => ({ id: m.id, content: m.content })));
+      if (detail.current_version_id) setSavedVersionId(detail.current_version_id);
+    }).catch(() => {});
+  }, [agentId]);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (el && typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight });
+    } else if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, draft]);
 
   useEffect(() => () => abortRef.current?.(), []);
+
+  const resetConversation = () => {
+    abortRef.current?.();
+    abortRef.current = null;
+    setBusy(false);
+    setSessionId(null);
+    sessionStorage.removeItem(SESSION_KEY);
+    setMessages([]);
+    setDraft(null);
+    setSavedVersionId(null);
+    setCandidate(null);
+    setActionError(null);
+    setPendingConfirm(null);
+  };
+
+  const switchAgent = (nextAgentId: number | null) => {
+    if (nextAgentId === agentId) return;
+    resetConversation();
+    setAgentId(nextAgentId);
+  };
 
   const send = (text: string) => {
     if (!text.trim() || busy) return;
@@ -79,41 +157,54 @@ export function ChatDrawer({
     ]);
     setInput("");
     setBusy(true);
+    setActionError(null);
 
     const patch = (fn: (msg: ChatMessage) => ChatMessage) =>
       setMessages((m) => m.map((msg) => (msg.id === aiId ? fn(msg) : msg)));
 
-    abortRef.current = streamAgentChat(text, {
-      onToolCall: (name, status) =>
-        patch((msg) => {
-          const st = status === "done" ? ("done" as const) : ("running" as const);
-          const tools = [...(msg.tools ?? [])];
-          const i = tools.findIndex((t) => t.name === name);
-          if (i >= 0) tools[i] = { name, status: st };
-          else tools.push({ name, status: st });
-          return { ...msg, tools };
-        }),
-      onDelta: (text_) => patch((msg) => ({ ...msg, text: msg.text + text_ })),
-      onDone: (_invocationId, pendingActionId) => {
-        setBusy(false);
-        if (pendingActionId) {
+    abortRef.current = streamAgentChat(
+      text,
+      {
+        onToolCall: (name, status) =>
+          patch((msg) => {
+            const st = status === "done" ? ("done" as const) : ("running" as const);
+            const tools = [...(msg.tools ?? [])];
+            const i = tools.findIndex((t) => t.name === name);
+            if (i >= 0) tools[i] = { name, status: st };
+            else tools.push({ name, status: st });
+            return { ...msg, tools };
+          }),
+        onDelta: (text_) => patch((msg) => ({ ...msg, text: msg.text + text_ })),
+        onDraft: (ev) => {
+          setDraft({ ...ev, status: "draft" });
+          setSavedVersionId(null);
+        },
+        onDone: (_invocationId, pendingActionId, sid) => {
+          setBusy(false);
+          if (sid) {
+            const next = Number(sid);
+            setSessionId(next);
+            sessionStorage.setItem(SESSION_KEY, String(next));
+          }
+          if (pendingActionId) {
+            patch((msg) => ({
+              ...msg,
+              pendingAction: { id: pendingActionId, label: "待确认的配置修改" },
+            }));
+          }
+        },
+        onError: (err) => {
+          setBusy(false);
           patch((msg) => ({
             ...msg,
-            pendingAction: { id: pendingActionId, label: "待确认的配置修改" },
+            text: msg.text || `⚠ ${err}`,
           }));
-        }
+        },
       },
-      onError: (err) => {
-        setBusy(false);
-        patch((msg) => ({
-          ...msg,
-          text: msg.text || `⚠ ${err}`,
-        }));
-      },
-    });
+      { session_id: sessionId, agent_id: agentId },
+    );
   };
 
-  // 人工确认：admin 白名单复核 + 应用 + 审计（Agent 无权直改硬风控）
   const applyPending = async () => {
     if (!confirming) return;
     try {
@@ -148,20 +239,65 @@ export function ChatDrawer({
     }
   };
 
+  const runConfirmed = async () => {
+    if (!pendingConfirm) return;
+    setActionError(null);
+    try {
+      if (pendingConfirm === "save" && draft) {
+        const saved = await agentApi.saveDraft(draft.draft_id);
+        setDraft({ ...draft, status: "saved", savedVersionId: saved.version_id });
+        setSavedVersionId(saved.version_id);
+        setAgentId(saved.agent_id);
+        const rows = await agentApi.tradingAgents();
+        setAgents(rows.map((r) => ({ id: r.id, name: r.name })));
+      } else if (pendingConfirm === "discard" && draft) {
+        await agentApi.discardDraft(draft.draft_id);
+        setDraft({ ...draft, status: "discarded" });
+      } else if (pendingConfirm === "submit" && savedVersionId) {
+        const row = await agentApi.submitVersionToLab(savedVersionId);
+        setCandidate(row);
+      } else if (pendingConfirm === "start" && candidate) {
+        const row = await labApi.start(candidate.id);
+        setCandidate(row);
+      } else if (pendingConfirm === "canary" && candidate) {
+        const symbols = Array.isArray(draft?.spec.symbols)
+          ? (draft?.spec.symbols as string[])
+          : ["BTCUSDT"];
+        const row = await labApi.promote(candidate.id, { symbols });
+        setCandidate(row);
+      } else if (pendingConfirm === "live" && candidate) {
+        const row = await labApi.promote(candidate.id);
+        setCandidate(row);
+      } else if (pendingConfirm === "rollback") {
+        if (rollbackSlot !== "live" && rollbackSlot !== "canary") {
+          setActionError("回滚必须指定 slot");
+          return;
+        }
+        await labApi.rollback({ reason: rollbackReason, slot: rollbackSlot });
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setPendingConfirm(null);
+    }
+  };
+
   if (!open) return null;
+  const canSubmitLab = Boolean(savedVersionId) && draft?.status === "saved";
+  const canStart = candidate?.stage === "QUEUED" && candidate.historyStatus === "passed";
+
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-bg-0/40"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="flex h-full w-[400px] flex-col border-l border-line bg-bg-1 shadow-3">
-        {/* header */}
+      <div className="flex h-full w-[480px] flex-col border-l border-line bg-bg-1 shadow-3">
         <div className="flex items-center gap-2.5 border-b border-line-soft px-4 py-3.5">
           <BrainCircuit size={16} className="text-violet" />
           <div className="flex-1">
             <div className="text-sm font-semibold text-fg-1">Pilot AI</div>
             <div className="font-mono text-micro text-fg-4">
-              只读工具 · 写操作需人工确认
+              多轮构建器 · 草稿需人工确认 · 不驱动下单
             </div>
           </div>
           <button
@@ -172,13 +308,27 @@ export function ChatDrawer({
           </button>
         </div>
 
-        {/* messages */}
+        <div className="flex items-center gap-2 border-b border-line-soft px-4 py-2">
+          <label className="font-mono text-micro text-fg-4">智能体</label>
+          <select
+            data-testid="agent-select"
+            value={agentId ?? ""}
+            onChange={(e) => switchAgent(e.target.value ? Number(e.target.value) : null)}
+            className="flex-1 rounded-xs border border-line bg-bg-3 px-2 py-1 text-xs text-fg-1"
+          >
+            <option value="">新建智能体</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </div>
+
         <div ref={bodyRef} className="flex flex-1 flex-col gap-3 overflow-auto px-4 py-4">
           {messages.length === 0 && (
             <div className="mt-6 flex flex-col items-center gap-3 text-center">
               <BrainCircuit size={28} className="text-violet" />
               <div className="text-sm text-fg-3">
-                问我任何关于持仓、决策、风控的问题
+                多轮对话可生成交易智能体草稿。保存、送入实验室和晋级都需要人工确认。
               </div>
             </div>
           )}
@@ -249,9 +399,138 @@ export function ChatDrawer({
               </div>
             ),
           )}
+
+          {draft && (
+            <div className="rounded-sm border border-violet/30 bg-bg-2 p-3" data-testid="draft-card">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-sm font-semibold text-fg-1">智能体草稿</div>
+                <Pill tone="violet">{draft.status}</Pill>
+              </div>
+              <table className="w-full text-left text-micro">
+                <thead className="font-mono text-fg-4">
+                  <tr>
+                    <th className="py-1">字段</th>
+                    <th>当前版本</th>
+                    <th>草稿</th>
+                    <th>变化</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.diff.map((row) => (
+                    <tr key={row.field} className="border-t border-line-soft align-top">
+                      <td className="py-1 font-mono text-fg-2">{row.field}</td>
+                      <td className="py-1 text-fg-3">{formatDiffValue(row.old)}</td>
+                      <td className="py-1 text-fg-1">{formatDiffValue(row.new)}</td>
+                      <td className="py-1 font-mono text-fg-3">{row.change}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <button
+                  disabled={draft.status !== "draft"}
+                  onClick={() => setPendingConfirm("save")}
+                  className="cursor-pointer rounded-xs bg-violet px-2 py-1 text-micro font-semibold text-bg-0 disabled:opacity-40"
+                >
+                  保存为新版本
+                </button>
+                <button
+                  disabled={draft.status !== "draft"}
+                  onClick={() => setPendingConfirm("discard")}
+                  className="cursor-pointer rounded-xs border border-line px-2 py-1 text-micro text-fg-2 disabled:opacity-40"
+                >
+                  丢弃草稿
+                </button>
+                <button
+                  data-testid="submit-lab"
+                  disabled={!canSubmitLab}
+                  onClick={() => setPendingConfirm("submit")}
+                  className="cursor-pointer rounded-xs border border-violet/40 px-2 py-1 text-micro text-violet disabled:opacity-40"
+                >
+                  送入实验室
+                </button>
+              </div>
+            </div>
+          )}
+
+          {candidate && (
+            <div className="rounded-sm border border-line bg-bg-2 p-3 text-xs" data-testid="lab-candidate">
+              <div className="font-mono text-fg-2">
+                候选 #{candidate.id} · {candidate.stage} · 历史验证 {candidate.historyStatus ?? "—"}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  disabled={!canStart}
+                  onClick={() => setPendingConfirm("start")}
+                  className="cursor-pointer rounded-xs border border-line px-2 py-1 text-micro disabled:opacity-40"
+                >
+                  开始影子运行
+                </button>
+                <button
+                  disabled={candidate.stage !== "SHADOW"}
+                  onClick={() => setPendingConfirm("canary")}
+                  className="cursor-pointer rounded-xs border border-line px-2 py-1 text-micro disabled:opacity-40"
+                >
+                  申请灰度
+                </button>
+                <button
+                  disabled={candidate.stage !== "CANARY"}
+                  onClick={() => setPendingConfirm("live")}
+                  className="cursor-pointer rounded-xs border border-line px-2 py-1 text-micro disabled:opacity-40"
+                >
+                  申请上线
+                </button>
+                <Link to="/lab" className="rounded-xs border border-line px-2 py-1 text-micro text-violet">
+                  打开实验室
+                </Link>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-sm border border-line-soft p-3 text-xs">
+            <div className="mb-1 font-semibold text-fg-2">实验室参数版本回滚</div>
+            <div className="mb-2 text-fg-4">只回滚实验室参数版本，必须指定 slot。本步不提供智能体版本回滚。</div>
+            <div className="flex gap-2">
+              <label className="flex items-center gap-1">
+                <input type="radio" name="drawer-rollback-slot" checked={rollbackSlot === "live"} onChange={() => setRollbackSlot("live")} />
+                live
+              </label>
+              <label className="flex items-center gap-1">
+                <input type="radio" name="drawer-rollback-slot" checked={rollbackSlot === "canary"} onChange={() => setRollbackSlot("canary")} />
+                canary
+              </label>
+            </div>
+            <input
+              value={rollbackReason}
+              onChange={(e) => setRollbackReason(e.target.value)}
+              placeholder="回滚原因"
+              className="mt-2 w-full rounded-xs border border-line bg-bg-3 px-2 py-1 text-xs text-fg-1"
+            />
+            <button
+              disabled={rollbackSlot !== "live" && rollbackSlot !== "canary"}
+              onClick={() => setPendingConfirm("rollback")}
+              className="mt-2 cursor-pointer rounded-xs border border-rose/40 px-2 py-1 text-micro text-rose disabled:opacity-40"
+            >
+              回滚
+            </button>
+          </div>
+
+          {(memoryNote || memories.length > 0) && (
+            <div className="rounded-sm border border-line-soft p-3 text-xs text-fg-3">
+              <div>{memoryNote ?? "记忆独立保存，不属于某一个智能体版本。"}</div>
+              {memories.map((item) => (
+                <div key={`memory-${item.id}`} className="mt-1 text-fg-2">{item.content}</div>
+              ))}
+            </div>
+          )}
+
+          {actionError && (
+            <div className="rounded-sm border border-rose/30 bg-rose-soft px-3 py-2 text-xs text-rose" data-testid="drawer-error">
+              {actionError}
+            </div>
+          )}
         </div>
 
-        {/* quick chips */}
         {messages.length === 0 && (
           <div className="flex flex-wrap gap-1.5 px-4 pb-2">
             {QUICK.map((qq) => (
@@ -262,7 +541,6 @@ export function ChatDrawer({
           </div>
         )}
 
-        {/* 人工确认弹窗：Agent 无权绕过直改硬风控 */}
         <ConfirmDialog
           open={confirming !== null}
           onClose={() => setConfirming(null)}
@@ -277,16 +555,26 @@ export function ChatDrawer({
           }
         />
 
-        {/* input */}
+        <ConfirmDialog
+          open={pendingConfirm !== null}
+          onClose={() => setPendingConfirm(null)}
+          onConfirm={runConfirmed}
+          title="确认执行人工操作"
+          confirmLabel="确认"
+          confirmDisabled={pendingConfirm === "rollback" && rollbackSlot !== "live" && rollbackSlot !== "canary"}
+          body="该动作需要人工确认。对话本身不能保存版本、不能晋级，也不能回滚。"
+        />
+
         <div className="flex items-center gap-2 border-t border-line-soft px-4 py-3">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && send(input)}
-            placeholder="输入问题…"
+            placeholder="输入问题或描述想构建的智能体…"
             className="flex-1 rounded-sm border border-line bg-bg-3 px-3 py-2 text-sm text-fg-1 outline-none placeholder:text-fg-4 focus:border-violet"
           />
           <button
+            aria-label="发送"
             onClick={() => send(input)}
             disabled={busy || !input.trim()}
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm bg-violet-soft text-violet disabled:opacity-40"

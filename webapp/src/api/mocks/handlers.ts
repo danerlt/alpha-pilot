@@ -34,6 +34,14 @@ function fail(code: string, message: string) {
 }
 
 const engineState = { state: "active" as "active" | "paused" };
+const mockAgentState = {
+  agentId: null as number | null,
+  draftStatus: "draft" as string,
+  agents: [] as Array<Record<string, unknown>>,
+  versions: [] as Array<Record<string, unknown>>,
+  memories: [] as Array<Record<string, unknown>>,
+  messages: [] as Array<Record<string, unknown>>,
+};
 const cancelledOrderIds = new Set<string>();
 const emergencyTasks = new Map<string, Record<string, unknown>>();
 
@@ -581,6 +589,124 @@ export const handlers = [
       status: "applied",
       key: "MAX_DAILY_LOSS_PCT",
       value: "2",
+    });
+  }),
+  http.get("/api/agent/sessions/:id", async ({ params }) => {
+    await delay(LATENCY);
+    return ok({
+      session_id: Number(params.id),
+      agent_id: mockAgentState.agentId,
+      messages: mockAgentState.messages,
+    });
+  }),
+  http.get("/api/agent/trading-agents", async () => {
+    await delay(LATENCY);
+    return ok(mockAgentState.agents);
+  }),
+  http.get("/api/agent/trading-agents/:id/versions", async () => {
+    await delay(LATENCY);
+    return ok(mockAgentState.versions);
+  }),
+  http.get("/api/agent/trading-agents/:id", async ({ params }) => {
+    await delay(LATENCY);
+    const agent = mockAgentState.agents.find((a) => a.id === Number(params.id));
+    if (!agent) return fail("400005", "智能体不存在");
+    return ok({
+      ...agent,
+      current_version: mockAgentState.versions[0] ?? null,
+      memories: mockAgentState.memories,
+      memory_note: "记忆独立保存，不属于某一个智能体版本。",
+    });
+  }),
+  http.post("/api/agent/drafts/:id/save", async ({ params }) => {
+    await delay(LATENCY);
+    mockAgentState.draftStatus = "saved";
+    mockAgentState.agentId = 7;
+    mockAgentState.agents = [
+      {
+        id: 7,
+        name: "BTC 趋势助手",
+        status: "active",
+        current_version_id: 21,
+        created_by: 1,
+        created_at: "2027-01-02T00:00:00Z",
+        updated_at: "2027-01-02T00:00:00Z",
+      },
+    ];
+    mockAgentState.versions = [
+      {
+        id: 21,
+        agent_id: 7,
+        version_no: 1,
+        parent_version_id: null,
+        prompt: "只观察 BTC 与 ETH，不直接下单。",
+        thesis: "均线多头时提高关注。",
+        symbols: ["BTCUSDT", "ETHUSDT"],
+        market_types: ["spot"],
+        timeframe: "1h",
+        tools: ["get_positions", "get_risk_state"],
+        capital_quota: 1500,
+        spec_hash: "abc",
+        created_by: 1,
+        created_at: "2027-01-02T00:00:00Z",
+        source_draft_id: Number(params.id),
+      },
+    ];
+    mockAgentState.memories = [
+      {
+        id: 1,
+        content: "偏好回撤后的确认信号",
+        created_by: 1,
+        created_at: "2027-01-02T00:00:00Z",
+        belongs_to_version: false,
+      },
+    ];
+    return ok({
+      agent_id: 7,
+      version_id: 21,
+      version_no: 1,
+      parent_version_id: null,
+      spec_hash: "abc",
+      draft_id: Number(params.id),
+      status: "saved",
+    });
+  }),
+  http.post("/api/agent/drafts/:id/discard", async ({ params }) => {
+    await delay(LATENCY);
+    mockAgentState.draftStatus = "discarded";
+    return ok({ draft_id: Number(params.id), status: "discarded" });
+  }),
+  http.post("/api/agent/trading-agent-versions/:id/submit-lab", async ({ params }) => {
+    await delay(LATENCY);
+    if (mockAgentState.draftStatus !== "saved") {
+      return fail("400002", "未保存草稿不能送入实验室");
+    }
+    return ok({
+      id: 88,
+      name: "BTC 趋势助手 v1",
+      description: "pilot trading agent version",
+      source: "pilot_agent",
+      stage: "QUEUED",
+      params: { size_scale: 1.0 },
+      shadow_progress: 0,
+      shadow_days_target: 14,
+      shadow_started_at: null,
+      promote_eligible: false,
+      promote_blocked_reason: "历史验证未完成",
+      metrics: {},
+      rollback_reason: null,
+      created_at: "2027-01-02T00:00:00Z",
+      history_status: "failed",
+      history_result: { reason: "insufficient_history_samples" },
+      history_checked_at: "2027-01-02T00:00:00Z",
+      base_version_id: null,
+      applied_version_id: null,
+      evidence_json: null,
+      param_changes: [],
+      sample_scope: null,
+      sample_count: 0,
+      generated_at: "2027-01-02T00:00:00Z",
+      agent_version_id: Number(params.id),
     });
   }),
 

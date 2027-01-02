@@ -43,7 +43,7 @@ class LabService:
         self, *, name: str, description: str | None, params: dict,
         trading_mode: str, user_id: int, source: str = "manual",
         shadow_days_target: int = 14, sample_scope: dict | None = None,
-        sample_count: int | None = None,
+        sample_count: int | None = None, agent_version_id: int | None = None,
     ) -> LabCandidate:
         clean = validate_candidate_params(params)
         live = self._versions.current_live(trading_mode)
@@ -60,6 +60,7 @@ class LabService:
             sample_scope_json=sample_scope,
             sample_count=sample_count,
             generated_at=now,
+            agent_version_id=agent_version_id,
         )
         self._audit_and_emit(row, action="lab_submit", user_id=user_id)
         self._session.flush()
@@ -276,6 +277,7 @@ class LabService:
             "sample_scope": row.sample_scope_json,
             "sample_count": row.sample_count,
             "generated_at": row.generated_at.isoformat() if row.generated_at else None,
+            "agent_version_id": row.agent_version_id,
         }
 
     def shadow_progress(self, row: LabCandidate) -> float:

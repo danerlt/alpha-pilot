@@ -119,6 +119,7 @@ export type WireLabCandidate = S["LabCandidateRead"] & {
   sample_scope?: Record<string, unknown> | null;
   sample_count?: number | null;
   generated_at?: string | null;
+  agent_version_id?: number | null;
 };
 export type WireLabHistory = S["LabHistoryItemRead"];
 export interface WireLabLearningRecord {

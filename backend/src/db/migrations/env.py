@@ -50,6 +50,12 @@ from src.models import (  # noqa: F401
     TaskRequest,
     Trade,
     TradeAttribution,
+    TradingAgent,
+    TradingAgentDraft,
+    TradingAgentMemory,
+    TradingAgentMessage,
+    TradingAgentSession,
+    TradingAgentVersion,
     User,
 )
 

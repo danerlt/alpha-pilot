@@ -13,6 +13,7 @@ export const EVOLUTION_VS_HALT_COPY =
 
 export function labSourceLabel(source: string): string {
   if (source === "manual") return "人工提交";
+  if (source === "pilot_agent") return "Pilot 智能体";
   if (source.startsWith("auto")) return "自动生成";
   return source;
 }

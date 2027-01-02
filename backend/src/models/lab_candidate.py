@@ -40,3 +40,4 @@ class LabCandidate(Base):
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     canary_scope_json: Mapped[dict | None] = mapped_column(JSON)
     canary_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    agent_version_id: Mapped[int | None] = mapped_column(BigInteger)
