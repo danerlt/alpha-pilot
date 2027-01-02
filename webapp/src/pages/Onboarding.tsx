@@ -77,13 +77,22 @@ export default function Onboarding() {
     }
   };
 
+  const expected = mode === "mainnet" ? "CONFIRM ONBOARDING MAINNET" : "CONFIRM ONBOARDING TESTNET";
+  const checklistOk =
+    acks.ack_trading_mode_verified &&
+    acks.ack_hard_limits_reviewed &&
+    acks.ack_stop_loss_boundary_understood &&
+    acks.ack_manual_recovery_required &&
+    (mode !== "mainnet" || ackMainnet);
+  const canSubmit = confirmation === expected && checklistOk;
+
   const submit = async () => {
+    if (!canSubmit) return;
     setBusy(true);
     setError(null);
     try {
-      const expected = mode === "mainnet" ? "CONFIRM ONBOARDING MAINNET" : "CONFIRM ONBOARDING TESTNET";
       await onboardingApi.complete({
-        confirmation: confirmation || expected,
+        confirmation,
         checklist_ack: acks,
         ack_mainnet_real_funds: mode === "mainnet" ? ackMainnet : undefined,
         reason: "onboarding_complete",
@@ -178,7 +187,7 @@ export default function Onboarding() {
             placeholder={mode === "mainnet" ? "CONFIRM ONBOARDING MAINNET" : "CONFIRM ONBOARDING TESTNET"}
             className="mt-2 w-full rounded-sm border border-line bg-bg-3 px-2 py-1.5 font-mono text-xs"
           />
-          <Button className="mt-3" disabled={busy} onClick={() => void submit()}>
+          <Button className="mt-3" disabled={busy || !canSubmit} onClick={() => void submit()}>
             提交完成确认
           </Button>
         </Card>

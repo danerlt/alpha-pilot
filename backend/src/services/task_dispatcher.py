@@ -296,6 +296,18 @@ def _handle_emergency_stop(session, payload: dict) -> dict:
         except Exception as exc:
             close_failed.append({"position_id": pos.id, "reason": str(exc)})
             pos.sl_protection_status = "UNPROTECTED"
+            from src.models.risk_event import RiskEvent
+            from src.services.execution.protective_stop_loss import ProtectiveStopLossService
+            session.add(RiskEvent(
+                account_id=account_id, trading_mode=trading_mode,
+                event_type="PROTECTIVE_SL_FAILED", symbol=pos.symbol,
+                triggered_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+                description=f"emergency_stop exception residual: {exc}"[:500], resolved=False, position_id=pos.id,
+            ))
+            try:
+                ProtectiveStopLossService(session, adapter).ensure_stop_loss(pos, replace=True)
+            except Exception as sl_exc:
+                logger.warning("emergency_stop fallback ensure_stop_loss failed pos=%s err=%s", pos.id, sl_exc)
 
     status = "completed" if not close_failed and not cancel_failed else "partial"
     result = {

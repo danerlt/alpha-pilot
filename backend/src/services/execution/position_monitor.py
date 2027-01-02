@@ -319,9 +319,6 @@ class PositionMonitor:
             row = self._session.get(Order, pos.sl_order_id)
             if row is not None and row.price is not None:
                 sl_limit = float(row.price)
-        if cur >= sl_limit:
-            self._reset_spot_breach(pos)
-            return
         if not pos.sl_exchange_order_id:
             return
         try:
@@ -330,11 +327,50 @@ class PositionMonitor:
             logger.exception("protected spot get_order failed position_id=%s", pos.id)
             return
         if remote.status == "FILLED":
-            sl_svc._settle_stop_fill(pos, float(remote.avg_fill_price or cur), float(remote.filled_quantity or pos.quantity))
+            sl_svc.apply_unsettled_sl_fills(pos, remote)
             self._reset_spot_breach(pos)
             out.stop_loss_closed.append(pos.id)
             return
+        dead = remote.status in {"CANCELED", "EXPIRED", "REJECTED"}
+        if dead:
+            sl_svc.apply_unsettled_sl_fills(pos, remote)
+            if pos.status != PositionStatus.OPEN.value:
+                self._reset_spot_breach(pos)
+                out.stop_loss_closed.append(pos.id)
+                return
+            pos.sl_exchange_order_id = None
+            pos.sl_order_id = None
+            pos.sl_protection_status = "UNPROTECTED"
+            self._session.flush()
+            self._record_risk_event(
+                account_id, trading_mode, pos.id, pos.symbol,
+                "PROTECTIVE_SL_FAILED",
+                f"spot SL terminal status={remote.status} filled={float(remote.filled_quantity or 0)}",
+            )
+            if cur <= sl:
+                self._executor.close_position(
+                    position=pos, reason="stop_loss", decision_id=None,
+                    account_id=account_id, trading_mode=trading_mode,
+                    trace_id=protective_close_trace_id(pos.id),
+                )
+                out.stop_loss_closed.append(pos.id)
+            else:
+                try:
+                    sl_svc.ensure_stop_loss(pos)
+                except Exception:
+                    logger.exception("rehang spot SL after terminal status failed position_id=%s", pos.id)
+            self._reset_spot_breach(pos)
+            return
+        if cur >= sl_limit:
+            self._reset_spot_breach(pos)
+            return
         if remote.status in {"NEW", "PARTIALLY_FILLED"}:
+            if remote.status == "PARTIALLY_FILLED":
+                sl_svc.apply_unsettled_sl_fills(pos, remote)
+                if pos.status != PositionStatus.OPEN.value:
+                    self._reset_spot_breach(pos)
+                    out.stop_loss_closed.append(pos.id)
+                    return
             n = self._SPOT_BREACH.get(pos.id, 0) + 1
             self._SPOT_BREACH[pos.id] = n
             if n >= 2:

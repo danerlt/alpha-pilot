@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.common.enums import OrderStatus, PositionStatus
@@ -237,11 +238,12 @@ class ProtectiveStopLossService:
             if not (mark < stop_price < liq * (1.0 - LIQ_BUFFER)):
                 raise BusinessRuleException(f"止损 {stop_price} 未满足强平缓冲", ErrorCode.STOP_LOSS_VS_LIQUIDATION)
         close_side = "SELL" if side_label == "LONG" else "BUY"
-        pos_side = side_label if self._adapter.is_hedge_mode() else None
+        hedge = self._adapter.is_hedge_mode()
+        pos_side = side_label if hedge else None
         return OrderRequest(
             symbol=position.symbol, side=close_side, order_type="STOP_MARKET",  # type: ignore[arg-type]
             quantity=rounded_qty, stop_price=stop_price, client_order_id=client_id,
-            market_type="USDM_PERP", reduce_only=True, working_type="MARK_PRICE",
+            market_type="USDM_PERP", reduce_only=not hedge, working_type="MARK_PRICE",
             position_side=pos_side,  # type: ignore[arg-type]
         )
 
@@ -305,15 +307,19 @@ class ProtectiveStopLossService:
             else:
                 logger.warning("cancel SL failed position_id=%s err=%s", position.id, exc)
                 result = None
-        if result is not None and result.status == "FILLED":
-            self._settle_stop_fill(position, float(result.avg_fill_price or position.current_price or position.entry_price), float(result.filled_quantity or position.quantity))
-            return
+        if result is not None:
+            self.apply_unsettled_sl_fills(position, result)
+            if position.status != PositionStatus.OPEN.value:
+                return
+            if result.status == "FILLED":
+                return
         if position.sl_order_id:
             row = self._session.get(Order, position.sl_order_id)
             if row is not None:
                 row.status = OrderStatus.CANCELLED.value
         position.sl_exchange_order_id = None
         position.sl_order_id = None
+        self._close_if_dust(position)
         self._session.flush()
 
     def _inspect_and_cancel_spot_sl(self, position: Position) -> bool:
@@ -331,11 +337,63 @@ class ProtectiveStopLossService:
                 position.sl_order_id = None
                 self._session.flush()
             return position.status != PositionStatus.OPEN.value
-        if current is not None and current.status == "FILLED":
-            self._settle_stop_fill(position, float(current.avg_fill_price or position.current_price or position.entry_price), float(current.filled_quantity or position.quantity))
-            return True
+        if current is not None:
+            self.apply_unsettled_sl_fills(position, current)
+            if position.status != PositionStatus.OPEN.value:
+                return True
+            if current.status == "FILLED":
+                return True
         self._cancel_existing(position)
         return position.status != PositionStatus.OPEN.value
+
+    def apply_unsettled_sl_fills(self, position: Position, remote) -> None:
+        """按交易所累计成交量与本地已结算量的差额扣减仓位，重复调用保持幂等。"""
+        remote_filled = float(getattr(remote, "filled_quantity", 0) or 0)
+        if remote_filled <= 1e-12:
+            return
+        local = self._session.get(Order, position.sl_order_id) if position.sl_order_id else None
+        if local is None and getattr(remote, "exchange_order_id", None):
+            local = self._session.execute(
+                select(Order)
+                .where(Order.binance_order_id == remote.exchange_order_id)
+                .where(Order.position_id == position.id)
+            ).scalars().first()
+        already = float(local.filled_quantity or 0) if local is not None else 0.0
+        delta = remote_filled - already
+        if delta <= 1e-12:
+            return
+        exit_price = float(getattr(remote, "avg_fill_price", None) or position.current_price or position.entry_price)
+        self._settle_stop_fill(position, exit_price, delta)
+        if local is not None:
+            local.filled_quantity = remote_filled
+            if remote_filled + 1e-12 >= float(local.quantity or remote_filled):
+                local.status = OrderStatus.FILLED.value
+            else:
+                local.status = OrderStatus.PARTIALLY_FILLED.value
+        self._close_if_dust(position)
+        self._session.flush()
+
+    def _close_if_dust(self, position: Position) -> None:
+        if position.status != PositionStatus.OPEN.value:
+            return
+        qty = float(position.quantity or 0)
+        if qty <= 1e-12:
+            position.status = PositionStatus.CLOSED.value
+            position.quantity = 0
+            position.sl_protection_status = "CLOSED"
+            return
+        market_type = position.market_type or "SPOT"
+        exch = self._adapter.get_exchange_filters(position.symbol, market_type=market_type)
+        min_qty = float(getattr(exch, "min_qty", 0) or 0) if exch is not None else 0.0
+        px = float(position.current_price or position.entry_price or 0)
+        dust_qty = max(min_qty, 1e-8)
+        if qty < dust_qty and (px <= 0 or qty * px < 5.0):
+            position.status = PositionStatus.CLOSED.value
+            position.quantity = 0
+            position.closed_at = datetime.now(timezone.utc)
+            position.sl_protection_status = "CLOSED"
+            position.sl_exchange_order_id = None
+            position.sl_order_id = None
 
     def _settle_stop_fill(self, position: Position, exit_price: float, filled_qty: float) -> None:
         from src.services.execution.order_executor import OrderExecutor

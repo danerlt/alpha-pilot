@@ -85,6 +85,50 @@ def test_resolve_requires_hysteresis(session):
     assert ok is True
 
 
+def test_stale_first_position_does_not_clamp_fresh_second(session):
+    stale_pos = Position(
+        account_id=1, trading_mode="testnet", symbol="BTCUSDT", status="open", side="LONG",
+        quantity=0.01, entry_price=50000, stop_loss=49000, opened_at=datetime.now(timezone.utc),
+        current_price=40000, market_type="SPOT", unrealized_pnl=-80,
+        price_updated_at=datetime.now(timezone.utc) - timedelta(seconds=200),
+    )
+    fresh_pos = Position(
+        account_id=1, trading_mode="testnet", symbol="ETHUSDT", status="open", side="LONG",
+        quantity=0.1, entry_price=3000, stop_loss=2900, opened_at=datetime.now(timezone.utc),
+        current_price=3600, market_type="SPOT", unrealized_pnl=-200,
+        price_updated_at=datetime.now(timezone.utc),
+    )
+    session.add(stale_pos)
+    session.add(fresh_pos)
+    session.flush()
+    ad = FakeExchangeAdapter()
+    snap = UnrealizedPnlRiskService(session, ad).evaluate(account_id=1, trading_mode="testnet", refresh_prices=False)
+    session.refresh(stale_pos)
+    session.refresh(fresh_pos)
+    assert snap["market_data_stale"] is True
+    assert float(fresh_pos.unrealized_pnl) == pytest.approx(60.0)
+    assert float(stale_pos.unrealized_pnl) == pytest.approx(-100.0)
+
+
+def test_emergency_stop_exception_records_risk_and_rehangs(session, monkeypatch):
+    pos = Position(account_id=1, trading_mode="testnet", symbol="BTCUSDT", status="open", side="LONG", quantity=0.01, entry_price=50000, stop_loss=49000, opened_at=datetime.now(timezone.utc), current_price=50000, market_type="SPOT")
+    session.add(pos)
+    session.flush()
+    ad = FakeExchangeAdapter()
+    monkeypatch.setattr("src.controllers.dependencies.get_adapter", lambda: ad)
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("close exploded")
+
+    monkeypatch.setattr("src.services.manual_ops.ManualOpsService.manual_close_position", _boom)
+    _handle_emergency_stop(session, {"account_id": 1, "trading_mode": "testnet", "reason": "t", "cancel_open_orders": False, "operator_user_id": 1})
+    session.refresh(pos)
+    ev = session.query(RiskEvent).filter(RiskEvent.event_type == "PROTECTIVE_SL_FAILED", RiskEvent.position_id == pos.id).first()
+    assert ev is not None
+    assert pos.status == "open"
+    assert pos.sl_protection_status in {"UNPROTECTED", "PROTECTED", "DEGRADED_LOCAL", "PENDING"}
+
+
 def test_emergency_stop_close_failed_marks_unprotected(session, monkeypatch):
     pos = Position(account_id=1, trading_mode="testnet", symbol="BTCUSDT", status="open", side="LONG", quantity=0.01, entry_price=50000, stop_loss=49000, opened_at=datetime.now(timezone.utc), market_type="SPOT")
     session.add(pos)

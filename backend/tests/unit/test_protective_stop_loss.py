@@ -93,6 +93,19 @@ def test_one_way_does_not_require_position_side(session):
     ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
     sl_req = next(c for c in ad.submit_calls if c.order_type == "STOP_MARKET")
     assert sl_req.position_side is None
+    assert sl_req.reduce_only is True
+
+
+def test_hedge_mode_stop_uses_position_side_without_reduce_only(session):
+    ad = FakeExchangeAdapter()
+    ad.hedge_mode = True
+    pos = Position(account_id=1, trading_mode="testnet", symbol="BTCUSDT", status="open", side="LONG", quantity=0.01, entry_price=50000, stop_loss=49000, opened_at=datetime.now(timezone.utc), current_price=50000, mark_price=50000, market_type="USDM_PERP", position_side="LONG", leverage=3, liquidation_price=40000)
+    session.add(pos)
+    session.flush()
+    ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
+    sl_req = next(c for c in ad.submit_calls if c.order_type == "STOP_MARKET")
+    assert sl_req.position_side == "LONG"
+    assert sl_req.reduce_only is False
 
 
 def test_liq_buffer_and_none_fallback():
@@ -144,3 +157,67 @@ def test_spot_min_notional(session):
     pos = _spot_pos(session, qty=0.00001)
     ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
     assert pos.sl_protection_status in {"UNPROTECTED", "DEGRADED_LOCAL", "PROTECTED"}
+
+
+def test_spot_protected_terminal_sl_rehangs_when_price_ok(session):
+    from src.models.risk_event import RiskEvent
+
+    ad = FakeExchangeAdapter()
+    pos = _spot_pos(session)
+    ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
+    sl_id = pos.sl_exchange_order_id
+    ad.orders[sl_id] = ad.orders[sl_id].model_copy(update={"status": "CANCELED"})
+    mon = PositionMonitor(session, ad, OrderExecutor(session, ad), AccountStateService(session, ad))
+    mon.run_once(account_id=1, trading_mode="testnet")
+    session.refresh(pos)
+    assert pos.status == "open"
+    assert pos.sl_protection_status == "PROTECTED"
+    assert pos.sl_exchange_order_id is not None
+    assert pos.sl_exchange_order_id != sl_id
+    ev = session.query(RiskEvent).filter(RiskEvent.event_type == "PROTECTIVE_SL_FAILED", RiskEvent.position_id == pos.id).first()
+    assert ev is not None
+
+
+def test_spot_protected_terminal_sl_closes_when_breached(session):
+    ad = FakeExchangeAdapter()
+    pos = _spot_pos(session)
+    ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
+    sl_id = pos.sl_exchange_order_id
+    ad.orders[sl_id] = ad.orders[sl_id].model_copy(update={"status": "EXPIRED"})
+    ad.prices["BTCUSDT"] = 48000
+    mon = PositionMonitor(session, ad, OrderExecutor(session, ad), AccountStateService(session, ad))
+    mon.run_once(account_id=1, trading_mode="testnet")
+    session.refresh(pos)
+    assert pos.status == "closed"
+    mkt = [c for c in ad.submit_calls if c.order_type == "MARKET" and c.side == "SELL"]
+    assert mkt
+
+
+def test_spot_partial_fill_deducts_qty_before_market_close(session):
+    ad = FakeExchangeAdapter()
+    pos = _spot_pos(session, qty=0.01)
+    ProtectiveStopLossService(session, ad).ensure_stop_loss(pos)
+    sl_id = pos.sl_exchange_order_id
+    ad.fill_order(sl_id, quantity=0.004)
+    OrderExecutor(session, ad).close_position(position=pos, reason="manual", decision_id=None, account_id=1, trading_mode="testnet")
+    session.refresh(pos)
+    mkt = [c for c in ad.submit_calls if c.order_type == "MARKET" and c.side == "SELL"]
+    assert mkt
+    assert mkt[-1].quantity == pytest.approx(0.006)
+    assert pos.status == "closed"
+
+
+def test_spot_cancel_partial_fill_is_idempotent(session):
+    ad = FakeExchangeAdapter()
+    pos = _spot_pos(session, qty=0.01)
+    svc = ProtectiveStopLossService(session, ad)
+    svc.ensure_stop_loss(pos)
+    sl_id = pos.sl_exchange_order_id
+    ad.fill_order(sl_id, quantity=0.003)
+    svc.prepare_spot_close(pos)
+    session.refresh(pos)
+    assert float(pos.quantity) == pytest.approx(0.007)
+    remote = ad.orders[sl_id]
+    svc.apply_unsettled_sl_fills(pos, remote)
+    session.refresh(pos)
+    assert float(pos.quantity) == pytest.approx(0.007)

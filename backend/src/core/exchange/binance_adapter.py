@@ -262,12 +262,13 @@ class BinanceAdapter(ExchangeAdapter):
             if request.market_type == "SPOT":
                 raw = self._client.create_order(**kwargs)
             else:
-                if request.reduce_only:
+                hedge_side = self.is_hedge_mode() and request.position_side in {"LONG", "SHORT"}
+                if hedge_side:
+                    kwargs["positionSide"] = request.position_side
+                elif request.reduce_only:
                     kwargs["reduceOnly"] = True
                 if request.close_position:
                     kwargs["closePosition"] = True
-                if self.is_hedge_mode() and request.position_side in {"LONG", "SHORT"}:
-                    kwargs["positionSide"] = request.position_side
                 raw = self._client.futures_create_order(**kwargs)
         except Exception as e:
             raise _map_binance_error(e) from e

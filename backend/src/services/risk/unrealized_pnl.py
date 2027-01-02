@@ -61,13 +61,14 @@ class UnrealizedPnlRiskService:
                 )
             ).scalars().all()
         )
-        stale = False
+        any_stale = False
         futures_u = 0.0
         spot_u = 0.0
         max_fut = 0.0
         max_spot = 0.0
         spot_mv = 0.0
         for pos in positions:
+            pos_stale = False
             market_type = pos.market_type or "SPOT"
             side = pos.position_side or pos.side or "LONG"
             qty = float(pos.quantity)
@@ -80,11 +81,12 @@ class UnrealizedPnlRiskService:
                 if cached > 0 and _age_ok(pos.price_updated_at):
                     price = cached
                 else:
-                    stale = True
+                    pos_stale = True
+                    any_stale = True
                     price = cached if cached > 0 else entry
             if market_type != "SPOT":
                 u = (price - entry) * qty if side == "LONG" else (entry - price) * qty
-                if stale:
+                if pos_stale:
                     prev = float(pos.unrealized_pnl or 0)
                     u = min(u, prev)
                 futures_u += u
@@ -94,11 +96,11 @@ class UnrealizedPnlRiskService:
                 pos.unrealized_pnl = u
             else:
                 if entry <= 0:
-                    stale = True
+                    any_stale = True
                     self._dedup_risk(account_id, trading_mode, "MARKET_DATA_STALE", f"spot entry_price invalid pos={pos.id}")
                     continue
                 u = (price - entry) * qty
-                if stale:
+                if pos_stale:
                     prev = float(pos.unrealized_pnl or 0)
                     u = min(u, prev)
                 spot_u += u
@@ -112,7 +114,7 @@ class UnrealizedPnlRiskService:
             bals = self._adapter.get_spot_balances(["USDT"], raise_on_error=True)
             usdt_total = float(bals[0].total) if bals else 0.0
         except Exception:
-            stale = True
+            any_stale = True
             usdt_total = 0.0
         wallet = self._adapter.get_futures_wallet()
         fut_wallet = float(wallet.wallet_usdt) if wallet is not None else 0.0
@@ -145,7 +147,7 @@ class UnrealizedPnlRiskService:
                 "max_total_equity_drawdown_pct": 0.10,
             },
             "state": state,
-            "market_data_stale": stale,
+            "market_data_stale": any_stale,
             "breaker_active": breaker is not None or breach,
             "active_breaker_event_id": breaker.id if breaker is not None else None,
             "total_equity_live": equity_live,
