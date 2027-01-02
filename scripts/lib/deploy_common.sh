@@ -124,15 +124,18 @@ run_deploy() {
         exit 1
     }
 
-    # ── [5/7] 记录回滚点 + 起栈 ──────────────────────────────
-    echo "[5/7] 起应用栈..."
+    # ── [5/7] 起栈前单点迁移（失败时旧容器与 current.tag 均未动）──
+    echo "[5/7] 数据库迁移（单点，起栈前）..."
+    if ! IMAGE_TAG="$IMAGE_TAG" FRONTEND_TAG="$FRONTEND_TAG" "${dc[@]}" run --rm --no-deps backend python scripts/upgrade_db.py; then
+        echo "❌ 数据库迁移失败，旧容器与 current.tag 保持不变"
+        exit 1
+    fi
+
+    # ── [6/7] 记录回滚点 + 起栈 ──────────────────────────────
+    echo "[6/7] 起应用栈..."
     [ -f "$DEPLOY_DIR/current.tag" ] && cp "$DEPLOY_DIR/current.tag" "$DEPLOY_DIR/last-good.tag"
     _up "$IMAGE_TAG" "$FRONTEND_TAG" || _rollback
     echo "$SHA" > "$DEPLOY_DIR/current.tag"
-
-    # ── [6/7] 迁移（单点）────────────────────────────────────
-    echo "[6/7] 数据库迁移..."
-    IMAGE_TAG="$IMAGE_TAG" FRONTEND_TAG="$FRONTEND_TAG" "${dc[@]}" exec -T backend python scripts/upgrade_db.py || _rollback
 
     # ── [7/7] 健康三检 ───────────────────────────────────────
     echo "[7/7] 健康三检（API + scheduler）..."

@@ -3,7 +3,7 @@
 > 本文件是一份**可执行 SOP**：服务器上的 Claude Code 照此把 AlphaPilot 的 dev/test/prod 部署打通。
 > 架构见 [deploy-ci.md](deploy-ci.md)（分支模型/GitHub 配置）与
 > [build-once spec](superpowers/specs/2026-06-28-build-once-deploy-many-design.md)。
-> 最后更新：2026-07-06（配置分层 + webapp 服务 + 目录模型对齐 deploy_common.sh）。
+> 最后更新：2027-01-02（部署改为起栈前单点迁移，对齐 deploy_common.sh）。
 
 ## 给执行者（服务器 Claude Code）的总原则
 
@@ -29,8 +29,9 @@
 ①确保中间件健康+幂等建库 → ②`git fetch` + checkout 目标 commit → ③按 SHA inspect-or-build 镜像
 （`alphapilot-backend:<sha>` 跨环境复用；`alphapilot-frontend:<sha>-<env>` basePath 烘焙 /
 `alphapilot-webapp:<sha>` 零烘焙，均仅当目标 compose 引用了该服务才构建）→
-④同步 compose 到部署目录 → ⑤记录回滚点+起栈 → ⑥容器内 `python scripts/upgrade_db.py` 迁移 →
-⑦健康三检（API `/health` + scheduler running 非 crash-loop + 启动标记），**任一步失败自动回滚到 `last-good.tag`**。
+④同步 compose 到部署目录 → ⑤起栈前单点迁移 `docker compose run --rm --no-deps backend python scripts/upgrade_db.py` →
+⑥记录回滚点+起栈 → ⑦健康三检（API `/health` + scheduler running 非 crash-loop + 启动标记）。
+迁移失败时旧容器与 `current.tag` 保持不变并直接退出；起栈或健康检查失败才回滚到 `last-good.tag`。
 
 ## 环境速查
 
@@ -278,7 +279,7 @@ docker logs -f $(docker ps -qf name=ap-dev-scheduler)
 - backend/scheduler 起不来且日志见 `InsecureSecretError` → env 缺 `APP_AUTH_SECRET_KEY`/`APP_CONFIG_MASTER_KEY`。
 - scheduler crash-loop `No module named src` → 镜像须有 `ENV PYTHONPATH=/app`（Dockerfile.backend 已带，怀疑镜像旧就删掉重 build）。
 - backend 连不上 DB → 中间件在跑？`ap-shared` 网络在？env 没覆盖 compose 的 `DATABASE_URL`？
-- 迁移失败 → 部署目录里 `... exec -T backend python scripts/upgrade_db.py` 单独跑看报错（脚本已自动回滚应用栈，但**迁移不自动回退**，需人工判断）。
+- 迁移失败 → 起栈前迁移失败时旧容器与 `current.tag` 不动。在部署目录用目标 `IMAGE_TAG` 执行 `docker compose ... run --rm --no-deps backend python scripts/upgrade_db.py` 单独跑看报错（不要对仍在运行的旧 backend 做 `exec`，那会跑旧镜像脚本；**迁移不自动回退**，需人工判断）。
 - 部署失败自动回滚后 → 修复问题重新 `bash scripts/deploy-<env>.sh` 即可；回滚只回镜像不动 git。
 - 设置页保存了 Key 但决策链仍用 Mock → 看 scheduler 日志有没有 `runtime settings loaded from DB`；
   没有则多半 `APP_CONFIG_MASTER_KEY` 与写入时不一致（解密失败会跳过并告警）。
