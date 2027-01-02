@@ -17,6 +17,7 @@ services:
       DATABASE_URL: postgresql://alphapilot:${DB_PASSWORD:?DB_PASSWORD required in envs/prod.env}@ap-postgres:5432/alphapilot_prod
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD required in envs/prod.env}@ap-redis:6379/2
       ROOT_PATH: /ap
+      SKIP_AUTO_MIGRATE: "1"
     ports:
       - "127.0.0.1:8003:8000"
     restart: unless-stopped
