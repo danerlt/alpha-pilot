@@ -25,6 +25,7 @@ from src.models.trading_agent import (
     TradingAgentSession,
     TradingAgentVersion,
 )
+from src.models.trading_agent_proposal import TradingAgentProposal
 from src.services.agent.trading_agent_spec import (
     compute_diff,
     snapshot_learnable_params,
@@ -35,6 +36,8 @@ from src.services.agent.trading_agent_spec import (
 from src.services.events.outbox import OutboxWriter
 from src.services.lab.lab_service import LabService
 from src.services.lab.parameter_version_service import ParameterVersionService
+from src.services.lab.proposal_params import merge_proposal_params, validate_proposal_params
+from src.services.lab.whitelist import DEFAULT_PARAMS
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +225,7 @@ class TradingAgentService:
             "created_by": row.created_by,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "source_draft_id": row.source_draft_id,
+            "source_proposal_id": row.source_proposal_id,
         }
 
     def agent_detail(self, *, agent_id: int, trading_mode: str, user_id: int) -> dict[str, Any]:
@@ -335,11 +339,30 @@ class TradingAgentService:
         self._session.commit()
         return {"draft_id": draft.id, "status": draft.status}
 
-    def submit_version_to_lab(self, *, version_id: int, trading_mode: str, user_id: int) -> dict[str, Any]:
+    def submit_version_to_lab(
+        self, *, version_id: int, trading_mode: str, user_id: int, proposal_id: int | None = None,
+    ) -> dict[str, Any]:
         version = self.get_version(version_id=version_id, trading_mode=trading_mode, user_id=user_id)
         agent = self.get_agent(agent_id=version.agent_id, trading_mode=trading_mode, user_id=user_id)
         live = ParameterVersionService(self._session).current_live(trading_mode)
-        params = snapshot_learnable_params(live_version=live)
+        if live is not None:
+            params = snapshot_learnable_params(live_version=live)
+        else:
+            params = dict(DEFAULT_PARAMS)
+        proposal = None
+        resolved_proposal_id = proposal_id if proposal_id is not None else version.source_proposal_id
+        if resolved_proposal_id is not None:
+            proposal = self._session.get(TradingAgentProposal, resolved_proposal_id)
+            if (
+                proposal is None
+                or proposal.trading_mode != trading_mode
+                or proposal.owner_user_id != user_id
+                or proposal.status != "accepted"
+                or proposal.saved_version_id != version.id
+            ):
+                self._not_found("提案不存在")
+            overlay = validate_proposal_params(proposal.proposed_params_json)
+            params = merge_proposal_params(params, overlay)
         lab = LabService(self._session, outbox=OutboxWriter())
         row = lab.submit(
             name=f"{agent.name} v{version.version_no}",
@@ -350,10 +373,15 @@ class TradingAgentService:
             source="pilot_agent",
             agent_version_id=version.id,
         )
+        if proposal is not None:
+            proposal.submitted_candidate_id = row.id
         self._audit(
             user_id=user_id, action="trading_agent_submit_lab", resource_type="trading_agent_version",
             resource_id=str(version.id), before={"stage": None},
-            after={"candidate_id": row.id, "stage": row.stage, "agent_version_id": version.id},
+            after={
+                "candidate_id": row.id, "stage": row.stage, "agent_version_id": version.id,
+                "proposal_id": proposal.id if proposal is not None else None,
+            },
         )
         self._session.commit()
         detail = lab.candidate_detail(row)

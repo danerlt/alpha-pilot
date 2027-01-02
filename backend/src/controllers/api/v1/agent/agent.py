@@ -28,11 +28,14 @@ from src.schemas.trading_agent_read import (
     TradingAgentDetailRead,
     TradingAgentDiscardOut,
     TradingAgentListItemRead,
+    TradingAgentProposalAcceptOut,
+    TradingAgentProposalRead,
     TradingAgentSaveOut,
     TradingAgentSessionRead,
     TradingAgentVersionRead,
 )
 from src.services.agent.pilot_agent import PilotAgentService
+from src.services.agent.trading_agent_proposal_service import TradingAgentProposalService
 from src.services.agent.trading_agent_service import TradingAgentService
 from src.services.system.permissions import require_permission
 
@@ -43,6 +46,15 @@ class AgentChatCreate(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     session_id: int | None = None
     agent_id: int | None = None
+
+
+class AgentProposeVersionCreate(BaseModel):
+    candidate_id: int | None = None
+    focus: str | None = Field(default=None, max_length=500)
+
+
+class AgentSubmitLabCreate(BaseModel):
+    proposal_id: int | None = None
 
 
 def _trading_mode() -> str:
@@ -187,10 +199,68 @@ def discard_trading_agent_draft(
 @api_response()
 def submit_trading_agent_version_to_lab(
     version_id: int,
+    body: AgentSubmitLabCreate | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(require_permission("lab.submit_candidate")),
 ):
-    """已保存版本送入实验室，只创建 QUEUED 候选。"""
+    """已保存版本送入实验室，只创建 QUEUED 候选。未传 proposal_id 时自动关联版本绑定提案。"""
     return TradingAgentService(db).submit_version_to_lab(
         version_id=version_id, trading_mode=_trading_mode(), user_id=current_user.id,
+        proposal_id=(body.proposal_id if body is not None else None),
+    )
+
+
+@router.post("/trading-agents/{agent_id}/propose-version", response_model=Response[TradingAgentProposalRead])
+@api_response()
+def propose_trading_agent_version(
+    agent_id: int,
+    body: AgentProposeVersionCreate | None = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.submit_candidate")),
+    llm=Depends(get_llm_client),
+):
+    """人工触发 LLM 基于客观证据生成 draft 提案。"""
+    payload = body or AgentProposeVersionCreate()
+    return TradingAgentProposalService(db, llm).propose_version(
+        agent_id=agent_id, trading_mode=_trading_mode(), user_id=current_user.id,
+        candidate_id=payload.candidate_id, focus=payload.focus,
+    )
+
+
+@router.get("/trading-agents/{agent_id}/proposals", response_model=Response[list[TradingAgentProposalRead]])
+@api_response()
+def list_trading_agent_proposals(
+    agent_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """仅智能体本人可查看提案列表。"""
+    return TradingAgentProposalService(db).list_proposals(
+        agent_id=agent_id, trading_mode=_trading_mode(), user_id=current_user.id,
+    )
+
+
+@router.post("/proposals/{proposal_id}/accept", response_model=Response[TradingAgentProposalAcceptOut])
+@api_response()
+def accept_trading_agent_proposal(
+    proposal_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.submit_candidate")),
+):
+    """人工确认提案并保存为新版本。过期返回 proposal_stale。"""
+    return TradingAgentProposalService(db).accept(
+        proposal_id=proposal_id, trading_mode=_trading_mode(), user_id=current_user.id,
+    )
+
+
+@router.post("/proposals/{proposal_id}/discard", response_model=Response[TradingAgentProposalRead])
+@api_response()
+def discard_trading_agent_proposal(
+    proposal_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.submit_candidate")),
+):
+    """人工丢弃 draft 提案。"""
+    return TradingAgentProposalService(db).discard(
+        proposal_id=proposal_id, trading_mode=_trading_mode(), user_id=current_user.id,
     )

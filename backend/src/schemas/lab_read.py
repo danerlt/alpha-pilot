@@ -90,6 +90,44 @@ class LabActiveVersionsRead(BaseModel):
     canary: LabVersionRead | None = None
 
 
+class LabBacktestRunRead(BaseModel):
+    id: int
+    trading_mode: str
+    owner_user_id: int | None = None
+    candidate_id: int | None = None
+    agent_version_id: int | None = None
+    symbols: list[str]
+    market_types: list[str]
+    timeframe: str
+    passed: bool
+    failure_reason: str | None = None
+    evaluation_scope: str
+    candles_fingerprint: str | None = None
+    created_by: int | None = None
+    created_at: str | None = None
+    params_snapshot: dict[str, Any] | None = None
+    baseline_params: dict[str, Any] | None = None
+    thresholds_snapshot: dict[str, Any] | None = None
+    is_window: dict[str, Any] | None = None
+    oos_window: dict[str, Any] | None = None
+    is_metrics: dict[str, Any] | None = None
+    oos_metrics: dict[str, Any] | None = None
+    baseline_oos_metrics: dict[str, Any] | None = None
+    per_slice_results: list[dict[str, Any]] | None = None
+    survivorship_note: str | None = None
+    evidence_limitations: list[Any] | None = None
+    code_commit_sha: str | None = None
+    validation_mode: str | None = None
+    oos_validated: bool | None = None
+    evaluation_scope_note: str | None = None
+    reason: str | None = None
+    failure_reasons: list[str] | None = None
+    backtest_run_id: int | None = None
+    oos_net_return_pct: float | None = None
+    oos_max_drawdown_pct: float | None = None
+    per_slice_results_json: list[dict[str, Any]] | None = None
+
+
 class LabEvolutionStatusRead(BaseModel):
     state: str
     paused_at: str | None = None

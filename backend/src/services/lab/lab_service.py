@@ -26,7 +26,7 @@ from src.models.trade import Trade
 from src.services.events.contracts import LabUpdate
 from src.services.events.outbox import OutboxWriter
 from src.services.lab.evolution_config import get_thresholds
-from src.services.lab.historical_validator import HistoricalValidator
+from src.services.lab.lab_backtest_service import LabBacktestService
 from src.services.lab.parameter_version_service import ParameterVersionService
 from src.services.lab.whitelist import merge_params, param_changes, validate_candidate_params
 
@@ -81,7 +81,7 @@ class LabService:
             )
         row.history_status = "running"
         self._session.flush()
-        HistoricalValidator(self._session).validate(row)
+        LabBacktestService(self._session).validate_candidate(row, user_id=user_id)
         action = "lab_history_pass" if row.history_status == "passed" else "lab_history_fail"
         self._audit_and_emit(row, action=action, user_id=user_id, reason=(row.history_result or {}).get("reason") or "")
         if commit:

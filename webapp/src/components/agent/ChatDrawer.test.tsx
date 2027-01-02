@@ -124,6 +124,48 @@ describe("ChatDrawer 交易智能体构建器", () => {
     expect(await screen.findByTestId("drawer-error")).toHaveTextContent("权限不足");
   });
 
+  it("选中已保存智能体后可生成提案并展示 Diff 与影子验证说明", async () => {
+    const user = userEvent.setup();
+    stubTwoAgents();
+    renderDrawer();
+    const select = await screen.findByTestId("agent-select");
+    await user.selectOptions(select, "7");
+    expect(await screen.findByTestId("proposal-panel")).toBeInTheDocument();
+    expect(screen.getByText(/params_only_prompt_not_replayed/)).toBeInTheDocument();
+    await user.click(screen.getByTestId("propose-version"));
+    await user.click(screen.getByText("确认"));
+    expect(await screen.findByTestId("proposal-31")).toBeInTheDocument();
+    expect(screen.getByText("根据回放证据收紧止损。")).toBeInTheDocument();
+    expect(screen.getByText("thesis")).toBeInTheDocument();
+    await user.click(screen.getByTestId("discard-proposal-31"));
+    await user.click(screen.getByText("确认"));
+    await waitFor(() => expect(screen.queryByTestId("proposal-31")).toBeNull());
+  });
+
+  it("确认提案遇到过期时提示重新生成", async () => {
+    const user = userEvent.setup();
+    stubTwoAgents();
+    server.use(
+      http.post("/api/agent/proposals/:id/accept", async () =>
+        HttpResponse.json({
+          success: false,
+          code: "400009",
+          message: "提案基准版本已过期，请重新生成",
+          data: null,
+        }),
+      ),
+    );
+    renderDrawer();
+    const select = await screen.findByTestId("agent-select");
+    await user.selectOptions(select, "7");
+    await user.click(await screen.findByTestId("propose-version"));
+    await user.click(screen.getByText("确认"));
+    await screen.findByTestId("proposal-31");
+    await user.click(screen.getByTestId("accept-proposal-31"));
+    await user.click(screen.getByText("确认"));
+    expect(await screen.findByTestId("drawer-error")).toHaveTextContent("提案已过期，请重新生成");
+  });
+
   it("绑定智能体 A 后切换到 B，再次对话不带旧 session_id", async () => {
     const user = userEvent.setup();
     stubTwoAgents();

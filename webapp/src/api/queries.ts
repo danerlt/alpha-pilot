@@ -145,6 +145,9 @@ export const useLabActiveVersions = () =>
 export const useLabEvolutionStatus = () =>
   useQuery({ queryKey: qk.labEvolution, queryFn: labApi.evolutionStatus });
 
+export const useLabBacktests = () =>
+  useQuery({ queryKey: qk.labBacktests, queryFn: labApi.backtests });
+
 export const useAuditLogs = () =>
   useQuery({ queryKey: qk.auditLogs, queryFn: auditApi.logs });
 

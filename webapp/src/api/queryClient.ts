@@ -43,6 +43,7 @@ export const qk = {
   labVersions: ["lab", "versions"] as const,
   labActiveVersions: ["lab", "versions", "active"] as const,
   labEvolution: ["lab", "evolution"] as const,
+  labBacktests: ["lab", "backtests"] as const,
   auditLogs: ["auditLogs"] as const,
   reports: ["reports"] as const,
   users: ["admin", "users"] as const,

@@ -42,6 +42,7 @@ class TradingAgentVersion(Base, TradingModeMixin):
     spec_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger)
     source_draft_id: Mapped[int | None] = mapped_column(BigInteger)
+    source_proposal_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class TradingAgentMemory(Base, TradingModeMixin):

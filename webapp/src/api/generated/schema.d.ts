@@ -1081,9 +1081,89 @@ export interface paths {
         put?: never;
         /**
          * Submit Trading Agent Version To Lab
-         * @description 已保存版本送入实验室，只创建 QUEUED 候选。
+         * @description 已保存版本送入实验室，只创建 QUEUED 候选。未传 proposal_id 时自动关联版本绑定提案。
          */
         post: operations["submit_trading_agent_version_to_lab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agents/{agent_id}/propose-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Trading Agent Version
+         * @description 人工触发 LLM 基于客观证据生成 draft 提案。
+         */
+        post: operations["propose_trading_agent_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agents/{agent_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Trading Agent Proposals
+         * @description 仅智能体本人可查看提案列表。
+         */
+        get: operations["list_trading_agent_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/proposals/{proposal_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Trading Agent Proposal
+         * @description 人工确认提案并保存为新版本。过期返回 proposal_stale。
+         */
+        post: operations["accept_trading_agent_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/proposals/{proposal_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Trading Agent Proposal
+         * @description 人工丢弃 draft 提案。
+         */
+        post: operations["discard_trading_agent_proposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1306,6 +1386,66 @@ export interface paths {
          * @description 终止归档 → RETIRED。当前 applied 候选须先回滚。
          */
         post: operations["terminate_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/backtests/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Lab Backtest
+         * @description 只读试跑 BTC/ETH 回放并落库，不改写任何候选 history_status。
+         */
+        post: operations["run_lab_backtest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lab Backtests
+         * @description 回放历史列表。智能体试跑记录按 owner_user_id 过滤。
+         */
+        get: operations["list_lab_backtests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/backtests/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lab Backtest
+         * @description 单次回放完整报告。跨模式或越权统一 404。
+         */
+        get: operations["get_lab_backtest"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1796,6 +1936,18 @@ export interface components {
             /** Occurred At */
             occurred_at: string;
         };
+        /** AgentProposeVersionCreate */
+        AgentProposeVersionCreate: {
+            /** Candidate Id */
+            candidate_id?: number | null;
+            /** Focus */
+            focus?: string | null;
+        };
+        /** AgentSubmitLabCreate */
+        AgentSubmitLabCreate: {
+            /** Proposal Id */
+            proposal_id?: number | null;
+        };
         /** AttributionBucketRead */
         AttributionBucketRead: {
             /** Key */
@@ -2153,6 +2305,116 @@ export interface components {
             trading_mode: string;
             live?: components["schemas"]["LabVersionRead"] | null;
             canary?: components["schemas"]["LabVersionRead"] | null;
+        };
+        /** LabBacktestRunCreate */
+        LabBacktestRunCreate: {
+            /** Symbols */
+            symbols?: string[] | null;
+            /** Market Types */
+            market_types?: string[] | null;
+            /** Timeframe */
+            timeframe?: string | null;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            } | null;
+            /** Candidate Id */
+            candidate_id?: number | null;
+            /** Agent Version Id */
+            agent_version_id?: number | null;
+        };
+        /** LabBacktestRunRead */
+        LabBacktestRunRead: {
+            /** Id */
+            id: number;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Owner User Id */
+            owner_user_id?: number | null;
+            /** Candidate Id */
+            candidate_id?: number | null;
+            /** Agent Version Id */
+            agent_version_id?: number | null;
+            /** Symbols */
+            symbols: string[];
+            /** Market Types */
+            market_types: string[];
+            /** Timeframe */
+            timeframe: string;
+            /** Passed */
+            passed: boolean;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            /** Evaluation Scope */
+            evaluation_scope: string;
+            /** Candles Fingerprint */
+            candles_fingerprint?: string | null;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Params Snapshot */
+            params_snapshot?: {
+                [key: string]: unknown;
+            } | null;
+            /** Baseline Params */
+            baseline_params?: {
+                [key: string]: unknown;
+            } | null;
+            /** Thresholds Snapshot */
+            thresholds_snapshot?: {
+                [key: string]: unknown;
+            } | null;
+            /** Is Window */
+            is_window?: {
+                [key: string]: unknown;
+            } | null;
+            /** Oos Window */
+            oos_window?: {
+                [key: string]: unknown;
+            } | null;
+            /** Is Metrics */
+            is_metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Oos Metrics */
+            oos_metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Baseline Oos Metrics */
+            baseline_oos_metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Per Slice Results */
+            per_slice_results?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Survivorship Note */
+            survivorship_note?: string | null;
+            /** Evidence Limitations */
+            evidence_limitations?: unknown[] | null;
+            /** Code Commit Sha */
+            code_commit_sha?: string | null;
+            /** Validation Mode */
+            validation_mode?: string | null;
+            /** Oos Validated */
+            oos_validated?: boolean | null;
+            /** Evaluation Scope Note */
+            evaluation_scope_note?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Failure Reasons */
+            failure_reasons?: string[] | null;
+            /** Backtest Run Id */
+            backtest_run_id?: number | null;
+            /** Oos Net Return Pct */
+            oos_net_return_pct?: number | null;
+            /** Oos Max Drawdown Pct */
+            oos_max_drawdown_pct?: number | null;
+            /** Per Slice Results Json */
+            per_slice_results_json?: {
+                [key: string]: unknown;
+            }[] | null;
         };
         /** LabCandidateCreate */
         LabCandidateCreate: {
@@ -2999,6 +3261,29 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[LabBacktestRunRead] */
+        Response_LabBacktestRunRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["LabBacktestRunRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[LabCandidateRead] */
         Response_LabCandidateRead_: {
             /**
@@ -3436,6 +3721,52 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[TradingAgentProposalAcceptOut] */
+        Response_TradingAgentProposalAcceptOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentProposalAcceptOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[TradingAgentProposalRead] */
+        Response_TradingAgentProposalRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentProposalRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[TradingAgentSaveOut] */
         Response_TradingAgentSaveOut_: {
             /**
@@ -3668,6 +3999,30 @@ export interface components {
             detailMessage?: string | null;
             /** Data */
             data?: components["schemas"]["KlineRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[list[LabBacktestRunRead]] */
+        Response_list_LabBacktestRunRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["LabBacktestRunRead"][] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -3956,6 +4311,30 @@ export interface components {
             detailMessage?: string | null;
             /** Data */
             data?: components["schemas"]["TradingAgentListItemRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[list[TradingAgentProposalRead]] */
+        Response_list_TradingAgentProposalRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["TradingAgentProposalRead"][] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -4435,6 +4814,73 @@ export interface components {
             /** Occurred At */
             occurred_at?: string | null;
         };
+        /** TradingAgentProposalAcceptOut */
+        TradingAgentProposalAcceptOut: {
+            proposal: components["schemas"]["TradingAgentProposalRead"];
+            /** Agent Id */
+            agent_id: number;
+            /** Version Id */
+            version_id: number;
+            /** Version No */
+            version_no: number;
+            /** Source Proposal Id */
+            source_proposal_id?: number | null;
+        };
+        /** TradingAgentProposalRead */
+        TradingAgentProposalRead: {
+            /** Id */
+            id: number;
+            /** Agent Id */
+            agent_id: number;
+            /** Base Version Id */
+            base_version_id: number;
+            /** Owner User Id */
+            owner_user_id: number;
+            /** Source Backtest Run Id */
+            source_backtest_run_id?: number | null;
+            /** Source Candidate Id */
+            source_candidate_id?: number | null;
+            /** Evidence Snapshot */
+            evidence_snapshot: {
+                [key: string]: unknown;
+            };
+            /** Rationale */
+            rationale: string;
+            /** Proposed Spec */
+            proposed_spec: {
+                [key: string]: unknown;
+            };
+            /** Spec Diff */
+            spec_diff: {
+                [key: string]: unknown;
+            }[];
+            /** Proposed Params */
+            proposed_params: {
+                [key: string]: unknown;
+            };
+            /** Params Diff */
+            params_diff: {
+                [key: string]: unknown;
+            }[];
+            /** Status */
+            status: string;
+            /** Saved Version Id */
+            saved_version_id?: number | null;
+            /** Submitted Candidate Id */
+            submitted_candidate_id?: number | null;
+            /** Evaluation Scope */
+            evaluation_scope: string;
+            /** Evaluation Scope Note */
+            evaluation_scope_note: string;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Decided By */
+            decided_by?: number | null;
+            /** Decided At */
+            decided_at?: string | null;
+        };
         /** TradingAgentSaveOut */
         TradingAgentSaveOut: {
             /** Agent Id */
@@ -4493,6 +4939,8 @@ export interface components {
             created_at?: string | null;
             /** Source Draft Id */
             source_draft_id?: number | null;
+            /** Source Proposal Id */
+            source_proposal_id?: number | null;
         };
         /**
          * TradingMode
@@ -6652,7 +7100,11 @@ export interface operations {
                 ap_token?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentSubmitLabCreate"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6661,6 +7113,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_LabCandidateRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_trading_agent_version: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentProposeVersionCreate"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentProposalRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trading_agent_proposals: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_TradingAgentProposalRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_trading_agent_proposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentProposalAcceptOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_trading_agent_proposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentProposalRead_"];
                 };
             };
             /** @description Validation Error */
@@ -7204,6 +7800,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_LabCandidateRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_lab_backtest: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabBacktestRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabBacktestRunRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_lab_backtests: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_LabBacktestRunRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lab_backtest: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabBacktestRunRead_"];
                 };
             };
             /** @description Validation Error */

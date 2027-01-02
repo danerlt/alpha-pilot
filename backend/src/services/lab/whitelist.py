@@ -1,6 +1,8 @@
 """Candidate parameter whitelist and hard-risk rejection (issue #10 contract v1)."""
 from __future__ import annotations
 
+import math
+
 from src.common.exception.errors import ServiceException
 from src.common.response.response_code import ErrorCode
 
@@ -88,6 +90,50 @@ def _walk_keys(value, prefix: str = "") -> list[str]:
     return keys
 
 
+def as_finite_float(value, key: str) -> float:
+    """把参数转成有限 float。bool / NaN / Inf / 超大整数一律拒绝。"""
+    if isinstance(value, bool) or value is None:
+        raise ServiceException(
+            f"{key} 必须是有限数值",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            details={"reason_code": "params_not_whitelisted", "rejected_keys": [key]},
+        )
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ServiceException(
+            f"{key} 必须是有限数值",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            details={"reason_code": "params_not_whitelisted", "rejected_keys": [key]},
+        ) from None
+    if not math.isfinite(number):
+        raise ServiceException(
+            f"{key} 必须是有限数值",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            details={"reason_code": "params_not_whitelisted", "rejected_keys": [key]},
+        )
+    return number
+
+
+def _reject_non_finite_tree(value, key: str) -> None:
+    if isinstance(value, dict):
+        for nested_key, nested in value.items():
+            _reject_non_finite_tree(nested, f"{key}.{nested_key}")
+        return
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            _reject_non_finite_tree(item, f"{key}[{idx}]")
+        return
+    if isinstance(value, bool):
+        raise ServiceException(
+            f"{key} 不能是布尔值",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            details={"reason_code": "params_not_whitelisted", "rejected_keys": [key]},
+        )
+    if isinstance(value, (int, float)):
+        as_finite_float(value, key)
+
+
 def validate_candidate_params(params: dict | None) -> dict:
     """Reject non-whitelist and hard-risk keys. Return a shallow copy of params."""
     payload = dict(params or {})
@@ -116,7 +162,7 @@ def validate_candidate_params(params: dict | None) -> dict:
         )
 
     if "size_scale" in payload:
-        scale = float(payload["size_scale"])
+        scale = as_finite_float(payload["size_scale"], "size_scale")
         if scale <= 0:
             raise ServiceException(
                 "size_scale 必须大于 0",
@@ -127,13 +173,17 @@ def validate_candidate_params(params: dict | None) -> dict:
     for mult_key in ("sl_mult", "tp_mult"):
         if mult_key not in payload:
             continue
-        mult = float(payload[mult_key])
+        mult = as_finite_float(payload[mult_key], mult_key)
         if mult <= 0:
             raise ServiceException(
                 f"{mult_key} 必须大于 0，且不能取消止损",
                 error_code=ErrorCode.VALIDATION_ERROR,
                 details={"reason_code": "stop_loss_required", "rejected_keys": [mult_key]},
             )
+
+    for obj_key in ("strategy_weights", "indicator_params", "regime_thresholds"):
+        if obj_key in payload and payload[obj_key] is not None:
+            _reject_non_finite_tree(payload[obj_key], obj_key)
 
     if "experience_summary" in payload and payload["experience_summary"] is not None:
         if not isinstance(payload["experience_summary"], str):
