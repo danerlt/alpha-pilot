@@ -901,7 +901,7 @@ export interface paths {
         put?: never;
         /**
          * Agent Chat
-         * @description Pilot AI 对话 — SSE 流式: tool_call → delta → done (要求登录)。
+         * @description Pilot AI 对话 — SSE 流式: tool_call → delta → draft → done (要求登录)。
          */
         post: operations["agent_chat"];
         delete?: never;
@@ -919,7 +919,7 @@ export interface paths {
         };
         /**
          * Agent History
-         * @description 会话历史 (要求登录)。
+         * @description 会话历史 (要求登录)。本步保持兼容，多轮上下文不读此接口。
          */
         get: operations["agent_history"];
         put?: never;
@@ -944,6 +944,146 @@ export interface paths {
          * @description 人工确认 Agent 提议的配置修改 (admin): 白名单复核 + 应用 + 审计。
          */
         post: operations["confirm_agent_action"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Session
+         * @description 当前用户、当前模式的会话消息。
+         */
+        get: operations["get_agent_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Trading Agents
+         * @description 当前模式的智能体列表。
+         */
+        get: operations["list_trading_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Trading Agent
+         * @description 智能体详情、当前版本与独立记忆。
+         */
+        get: operations["get_trading_agent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agents/{agent_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Trading Agent Versions
+         * @description 智能体版本列表。
+         */
+        get: operations["list_trading_agent_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/drafts/{draft_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Trading Agent Draft
+         * @description 人工把草稿保存为不可变新版本。
+         */
+        post: operations["save_trading_agent_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/drafts/{draft_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Trading Agent Draft
+         * @description 丢弃未确认草稿。
+         */
+        post: operations["discard_trading_agent_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/trading-agent-versions/{version_id}/submit-lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Trading Agent Version To Lab
+         * @description 已保存版本送入实验室，只创建 QUEUED 候选。
+         */
+        post: operations["submit_trading_agent_version_to_lab"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1633,6 +1773,10 @@ export interface components {
         AgentChatCreate: {
             /** Message */
             message: string;
+            /** Session Id */
+            session_id?: number | null;
+            /** Agent Id */
+            agent_id?: number | null;
         };
         /** AgentHistoryItemRead */
         AgentHistoryItemRead: {
@@ -2088,6 +2232,8 @@ export interface components {
             sample_count?: number | null;
             /** Generated At */
             generated_at?: string | null;
+            /** Agent Version Id */
+            agent_version_id?: number | null;
         };
         /** LabEvolutionControlCreate */
         LabEvolutionControlCreate: {
@@ -3244,6 +3390,98 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[TradingAgentDetailRead] */
+        Response_TradingAgentDetailRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentDetailRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[TradingAgentDiscardOut] */
+        Response_TradingAgentDiscardOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentDiscardOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[TradingAgentSaveOut] */
+        Response_TradingAgentSaveOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentSaveOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[TradingAgentSessionRead] */
+        Response_TradingAgentSessionRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["TradingAgentSessionRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[TwoFaSetupOut] */
         Response_TwoFaSetupOut_: {
             /**
@@ -3697,6 +3935,54 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[list[TradingAgentListItemRead]] */
+        Response_list_TradingAgentListItemRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["TradingAgentListItemRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[list[TradingAgentVersionRead]] */
+        Response_list_TradingAgentVersionRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["TradingAgentVersionRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /**
          * ResumeCreate
          * @description POST /api/commands/resume 入参; 急停后只允许人工恢复, 需二次确认。
@@ -4044,6 +4330,169 @@ export interface components {
             leverage?: number | null;
             /** Funding Pnl */
             funding_pnl?: number | null;
+        };
+        /** TradingAgentDetailRead */
+        TradingAgentDetailRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Current Version Id */
+            current_version_id?: number | null;
+            current_version?: components["schemas"]["TradingAgentVersionRead"] | null;
+            /** Memories */
+            memories?: components["schemas"]["TradingAgentMemoryRead"][];
+            /**
+             * Memory Note
+             * @default 记忆独立保存，不属于某一个智能体版本。
+             */
+            memory_note: string;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** TradingAgentDiscardOut */
+        TradingAgentDiscardOut: {
+            /** Draft Id */
+            draft_id: number;
+            /** Status */
+            status: string;
+        };
+        /** TradingAgentDraftRead */
+        TradingAgentDraftRead: {
+            /** Id */
+            id: number;
+            /** Session Id */
+            session_id: number;
+            /** Agent Id */
+            agent_id?: number | null;
+            /** Base Version Id */
+            base_version_id?: number | null;
+            /** Spec */
+            spec: {
+                [key: string]: unknown;
+            };
+            /** Diff */
+            diff: {
+                [key: string]: unknown;
+            }[];
+            /** Status */
+            status: string;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+        };
+        /** TradingAgentListItemRead */
+        TradingAgentListItemRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Current Version Id */
+            current_version_id?: number | null;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** TradingAgentMemoryRead */
+        TradingAgentMemoryRead: {
+            /** Id */
+            id: number;
+            /** Content */
+            content: string;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Belongs To Version
+             * @default false
+             */
+            belongs_to_version: boolean;
+        };
+        /** TradingAgentMessageRead */
+        TradingAgentMessageRead: {
+            /** Id */
+            id: number;
+            /** Role */
+            role: string;
+            /** Content */
+            content: string;
+            /** Draft Id */
+            draft_id?: number | null;
+            draft?: components["schemas"]["TradingAgentDraftRead"] | null;
+            /** Occurred At */
+            occurred_at?: string | null;
+        };
+        /** TradingAgentSaveOut */
+        TradingAgentSaveOut: {
+            /** Agent Id */
+            agent_id: number;
+            /** Version Id */
+            version_id: number;
+            /** Version No */
+            version_no: number;
+            /** Parent Version Id */
+            parent_version_id?: number | null;
+            /** Spec Hash */
+            spec_hash: string;
+            /** Draft Id */
+            draft_id: number;
+            /** Status */
+            status: string;
+        };
+        /** TradingAgentSessionRead */
+        TradingAgentSessionRead: {
+            /** Session Id */
+            session_id: number;
+            /** Agent Id */
+            agent_id?: number | null;
+            /** Messages */
+            messages?: components["schemas"]["TradingAgentMessageRead"][];
+        };
+        /** TradingAgentVersionRead */
+        TradingAgentVersionRead: {
+            /** Id */
+            id: number;
+            /** Agent Id */
+            agent_id: number;
+            /** Version No */
+            version_no: number;
+            /** Parent Version Id */
+            parent_version_id?: number | null;
+            /** Prompt */
+            prompt: string;
+            /** Thesis */
+            thesis: string;
+            /** Symbols */
+            symbols: string[];
+            /** Market Types */
+            market_types: string[];
+            /** Timeframe */
+            timeframe: string;
+            /** Tools */
+            tools: string[];
+            /** Capital Quota */
+            capital_quota: number;
+            /** Spec Hash */
+            spec_hash: string;
+            /** Created By */
+            created_by?: number | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Source Draft Id */
+            source_draft_id?: number | null;
         };
         /**
          * TradingMode
@@ -5969,6 +6418,249 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_AgentActionConfirmOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_session: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentSessionRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trading_agents: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_TradingAgentListItemRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trading_agent: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentDetailRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trading_agent_versions: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                agent_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_TradingAgentVersionRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_trading_agent_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                draft_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentSaveOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_trading_agent_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                draft_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_TradingAgentDiscardOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_trading_agent_version_to_lab: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                version_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabCandidateRead_"];
                 };
             };
             /** @description Validation Error */

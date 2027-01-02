@@ -29,6 +29,14 @@ from src.models.symbol_config import SymbolConfig
 from src.models.system_setting import SystemSetting
 from src.models.task_request import TaskRequest
 from src.models.trade import Trade
+from src.models.trading_agent import (
+    TradingAgent,
+    TradingAgentDraft,
+    TradingAgentMemory,
+    TradingAgentMessage,
+    TradingAgentSession,
+    TradingAgentVersion,
+)
 from src.models.user import User
 
 __all__ = [
@@ -74,5 +82,11 @@ __all__ = [
     "TaskRequest",
     "Trade",
     "TradeAttribution",
+    "TradingAgent",
+    "TradingAgentDraft",
+    "TradingAgentMemory",
+    "TradingAgentMessage",
+    "TradingAgentSession",
+    "TradingAgentVersion",
     "User",
 ]

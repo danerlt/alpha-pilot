@@ -13,7 +13,8 @@ SSE 事件流 (LLM 支持 complete_stream 时真流式: 纯文本回答边收边
 工具调用 JSON 需完整解析故缓冲; Mock/不支持流式的客户端回退切块伪流式):
   {"event": "tool_call", "data": {"name", "status": "start"|"done", "result"?}}
   {"event": "delta",     "data": {"text": ...}}
-  {"event": "done",      "data": {"invocation_id", "pending_action_id"?}}
+  {"event": "draft",     "data": {"draft_id", "session_id", "base_version_id", "spec", "diff"}}
+  {"event": "done",      "data": {"invocation_id", "session_id", "pending_action_id"?}}
 """
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from src.cruds.decision_crud import ai_decision_crud
 from src.cruds.position_crud import position_crud
 from src.models.agent_invocation import AgentInvocation
 from src.models.audit_log import AuditLog
+from src.services.agent.trading_agent_service import TradingAgentService
 from src.services.insight.experience.retriever import ExperienceRetriever
 from src.services.risk.risk_state import RiskStateService
 
@@ -61,7 +63,12 @@ _SYSTEM_PROMPT = """你是 AlphaPilot 交易系统的驾驶舱助手 Pilot AI。
 - propose_config_change {"key": "...", "value": ..., "reason": "..."} — 硬风控阈值禁止由 AI 修改。
   任何硬风控键都会被拒绝; 你没有任何直接修改配置的权限。
 
-安全规则: 不执行任何交易操作; 涉及配置修改一律走 propose_config_change 并在回答中说明"需管理员确认"。"""
+安全规则: 不执行任何交易操作; 涉及配置修改一律走 propose_config_change 并在回答中说明"需管理员确认"。
+你可以根据多轮对话生成交易智能体草稿，但不能保存版本、不能送入实验室、不能晋级或回滚。
+若要给出草稿，最终输出一个 JSON 对象（不要 markdown 代码块）：
+{"final": "<回答文本>", "draft": {"name": "...", "prompt": "...", "thesis": "...", "symbols": ["BTCUSDT"], "market_types": ["spot"], "timeframe": "1h", "tools": ["get_positions"], "capital_quota": 1000, "memory": ""}}
+草稿标的只能是 BTCUSDT、ETHUSDT；市场只能是 spot、futures；工具只能是只读白名单；资金配额必须是正数 USDT。
+禁止在草稿中出现代码、文件路径、硬风控键、杠杆、保证金模式、trading_mode 或晋级动作。"""
 
 
 class PilotAgentService:
@@ -69,6 +76,7 @@ class PilotAgentService:
         self._session = session
         self._llm = llm
         self._adapter = adapter
+        self._agents = TradingAgentService(session)
 
     # ── 工具实现 (只读为主) ──────────────────────────────────────────────
 
@@ -192,18 +200,26 @@ class PilotAgentService:
         trading_mode: str,
         account_id: int = 1,
         timeout_s: int = 30,
+        session_id: int | None = None,
+        agent_id: int | None = None,
     ) -> Iterator[dict]:
         """工具循环 → 产出 SSE 事件 dict; 结束前落 agent_invocations 行 + commit。"""
         started = time.monotonic()
+        session_row = self._agents.resolve_session(
+            session_id=session_id, agent_id=agent_id, trading_mode=trading_mode, user_id=user_id,
+        )
+        self._agents.add_message(session_row=session_row, user_id=user_id, role="user", content=message)
+        self._session.flush()
         ctx: dict[str, Any] = {
             "trading_mode": trading_mode, "account_id": account_id,
             "pending_action_id": None,
         }
-        transcript = f"用户: {message}"
+        transcript = self._build_transcript(session_row=session_row, user_id=user_id, message=message)
         tools_used: list[str] = []
         answer = ""
         outcome = "success"
         error: str | None = None
+        parsed_draft: dict[str, Any] | None = None
 
         streamed = False
         try:
@@ -262,6 +278,8 @@ class PilotAgentService:
                     )
                     continue
                 answer = parsed["final"]
+                if isinstance(parsed.get("draft"), dict):
+                    parsed_draft = parsed["draft"]
                 break
             else:
                 answer = "抱歉, 本轮推理超出工具调用上限, 请换个问法。"
@@ -270,19 +288,49 @@ class PilotAgentService:
             error = "llm_timeout"
             answer = "抱歉, AI 服务响应超时, 请稍后重试。"
 
+        if parsed_draft is None:
+            parsed_draft = self._extract_draft_from_answer(answer)
+
+        draft_event: dict[str, Any] | None = None
+        draft_id: int | None = None
+        if parsed_draft is not None:
+            try:
+                draft = self._agents.persist_draft(session_row=session_row, user_id=user_id, raw_spec=parsed_draft)
+                draft_id = draft.id
+                draft_event = {
+                    "draft_id": draft.id,
+                    "session_id": session_row.id,
+                    "base_version_id": draft.base_version_id,
+                    "spec": draft.spec_json,
+                    "diff": draft.diff_json,
+                }
+            except ServiceException as exc:
+                rejected = (exc.details or {}).get("rejected_fields") or []
+                answer = f"{answer}\n草稿被拒绝，未保存。被拒绝的字段: {', '.join(str(x) for x in rejected) or exc.message}"
+
         if not streamed:
             for i in range(0, len(answer), _DELTA_CHUNK):
                 yield {"event": "delta", "data": {"text": answer[i:i + _DELTA_CHUNK]}}
+        elif streamed and "草稿被拒绝" in answer:
+            yield {"event": "delta", "data": {"text": "\n草稿被拒绝" + answer.split("草稿被拒绝", 1)[-1]}}
+
+        if draft_event is not None:
+            yield {"event": "draft", "data": draft_event}
+
+        self._agents.add_message(
+            session_row=session_row, user_id=user_id, role="assistant", content=answer, draft_id=draft_id,
+        )
 
         invocation = AgentInvocation(
             account_id=account_id,
             agent_type="pilot_chat",
             input_hash=hashlib.sha256(message.encode()).hexdigest(),
             llm_provider=getattr(self._llm, "provider", None),
-            input_json={"message": message, "user_id": user_id},
+            input_json={"message": message, "user_id": user_id, "session_id": session_row.id, "agent_id": session_row.agent_id},
             output_json={
                 "answer": answer, "tools": tools_used,
                 "pending_action_id": ctx["pending_action_id"],
+                "session_id": session_row.id, "draft_id": draft_id,
             },
             latency_ms=int((time.monotonic() - started) * 1000),
             outcome=outcome,
@@ -292,7 +340,7 @@ class PilotAgentService:
         self._session.add(invocation)
         self._session.commit()
 
-        done_data: dict[str, Any] = {"invocation_id": invocation.id}
+        done_data: dict[str, Any] = {"invocation_id": invocation.id, "session_id": session_row.id}
         if ctx["pending_action_id"] is not None:
             done_data["pending_action_id"] = ctx["pending_action_id"]
         yield {"event": "done", "data": done_data}
@@ -313,8 +361,58 @@ class PilotAgentService:
         if isinstance(obj, dict) and "tool" in obj:
             return {"tool": str(obj["tool"]), "args": obj.get("args") or {}}
         if isinstance(obj, dict) and "final" in obj:
-            return {"final": str(obj["final"])}
+            parsed: dict[str, Any] = {"final": str(obj["final"])}
+            if isinstance(obj.get("draft"), dict):
+                parsed["draft"] = obj["draft"]
+            return parsed
+        if isinstance(obj, dict) and isinstance(obj.get("draft"), dict):
+            return {"final": str(obj.get("answer") or "已生成交易智能体草稿。"), "draft": obj["draft"]}
         return {"final": raw.strip()}
+
+    def _build_transcript(self, *, session_row, user_id: int, message: str) -> str:
+        """多轮上下文只来自 trading_agent_messages，不读 history 接口或 agent_invocations。"""
+        version = self._agents.current_version_for_session(session_row=session_row, user_id=user_id)
+        if version is None:
+            spec_line = "当前已保存版本: 无（基准为空规格）"
+        else:
+            spec_line = (
+                "当前已保存版本: "
+                + json.dumps({
+                    "version_id": version.id, "version_no": version.version_no,
+                    "prompt": version.prompt, "thesis": version.thesis,
+                    "symbols": version.symbols, "market_types": version.market_types,
+                    "timeframe": version.timeframe, "tools": version.tools,
+                    "capital_quota": float(version.capital_quota),
+                }, ensure_ascii=False)
+            )
+        lines = [spec_line, "以下是本会话最近轮次:"]
+        history_rows = self._agents.recent_context_messages(session_row=session_row, user_id=user_id)
+        for row in history_rows:
+            role = "用户" if row.role == "user" else "助手"
+            lines.append(f"{role}: {row.content}")
+        if not history_rows or history_rows[-1].content != message or history_rows[-1].role != "user":
+            lines.append(f"用户: {message}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _extract_draft_from_answer(answer: str) -> dict[str, Any] | None:
+        text = (answer or "").strip()
+        if not text:
+            return None
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError:
+            start = text.find("{")
+            end = text.rfind("}")
+            if start < 0 or end <= start:
+                return None
+            try:
+                obj = json.loads(text[start:end + 1])
+            except json.JSONDecodeError:
+                return None
+        if isinstance(obj, dict) and isinstance(obj.get("draft"), dict):
+            return obj["draft"]
+        return None
 
     # ── 历史 / 确认 ─────────────────────────────────────────────────────
 
