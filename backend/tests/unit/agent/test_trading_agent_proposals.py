@@ -113,6 +113,20 @@ def test_proposal_rejects_self_eval_and_foreign_user(session):
     assert ei2.value.error_code == ErrorCode.NOT_FOUND
 
 
+def test_propose_rejects_foreign_agent_candidate(session):
+    saved_a = _save_first_version(session, user_id=1)
+    saved_b = _save_first_version(session, user_id=2, spec={**VALID_SPEC, "name": "他人智能体"})
+    detail_b = TradingAgentService(session).submit_version_to_lab(
+        version_id=saved_b["version_id"], trading_mode="testnet", user_id=2,
+    )
+    svc = TradingAgentProposalService(session, _SeqLLM([_proposal_json()]))
+    with pytest.raises(ServiceException) as ei:
+        svc.propose_version(
+            agent_id=saved_a["agent_id"], trading_mode="testnet", user_id=1, candidate_id=detail_b["id"],
+        )
+    assert ei.value.error_code == ErrorCode.NOT_FOUND
+
+
 def test_submit_lab_without_live_uses_default_params(session):
     saved = _save_first_version(session)
     detail = TradingAgentService(session).submit_version_to_lab(

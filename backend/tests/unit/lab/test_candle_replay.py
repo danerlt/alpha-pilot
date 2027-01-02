@@ -7,11 +7,16 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from src.common.exception.errors import ServiceException
+from src.common.response.response_code import ErrorCode
 from src.models import Base
 from src.models.candle import Candle
+from src.models.lab_backtest_run import LabBacktestRun
 from src.services.lab.candle_replay import (
     ReplayBar,
+    _apply_signal,
     _indicators_for,
+    _WindowState,
     candles_fingerprint,
     compute_signal,
     gap_count,
@@ -239,4 +244,65 @@ def test_readonly_backtest_does_not_change_history_status():
     )
     session.refresh(row)
     assert row.history_status == before
+    session.close()
+
+
+def test_readonly_rejects_invalid_scope_and_params():
+    session = _session()
+    svc = LabBacktestService(session)
+    for payload in (
+        {"timeframe": "3m"},
+        {"symbols": ["SOLUSDT"]},
+        {"symbols": []},
+        {"market_types": ["MARGIN"]},
+        {"market_types": []},
+        {"params": {"size_scale": 10**400}},
+        {"params": {"max_daily_loss_pct": 0.01}},
+        {"params": {"sl_mult": float("nan")}},
+    ):
+        try:
+            svc.run_readonly(trading_mode="testnet", user_id=1, **payload)
+            assert False, payload
+        except ServiceException as exc:
+            assert exc.error_code == ErrorCode.VALIDATION_ERROR
+    session.close()
+
+
+def test_regime_block_reverse_only_closes_without_reopening():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    bar = ReplayBar(open_time=start, open=100.0, high=101.0, low=99.0, close=100.5, volume=1.0, close_time=start + timedelta(hours=1))
+    params = resolve_replay_params({})
+    state = _WindowState()
+    _apply_signal(state, signal="LONG_SIGNAL", bar=bar, atr_entry=1.0, market_type="FUTURES", params=params, fee_rate=0.0, slippage=0.0, funding_rate=0.0)
+    assert state.position is not None and state.position.side == "LONG"
+    _apply_signal(
+        state, signal="SHORT_SIGNAL", bar=bar, atr_entry=1.0, market_type="FUTURES",
+        params=params, fee_rate=0.0, slippage=0.0, funding_rate=0.0, close_only=True,
+    )
+    assert state.position is None
+    assert len(state.trades) == 1
+    assert state.trades[0].exit_reason == "reverse_close"
+    assert all(trade.side != "SHORT" or trade.exit_reason == "reverse_close" for trade in state.trades)
+
+
+def test_list_runs_filters_owner_in_sql_before_limit():
+    session = _session()
+    for idx in range(3):
+        session.add(LabBacktestRun(
+            account_id=1, trading_mode="testnet", owner_user_id=2, candidate_id=None, agent_version_id=10 + idx,
+            symbols_json=["BTCUSDT"], market_types_json=["SPOT"], timeframe="1h",
+            params_snapshot_json={}, baseline_params_json={}, thresholds_snapshot_json={},
+            passed=False, evaluation_scope="params_only_prompt_not_replayed", created_by=2,
+        ))
+    session.add(LabBacktestRun(
+        account_id=1, trading_mode="testnet", owner_user_id=1, candidate_id=None, agent_version_id=99,
+        symbols_json=["ETHUSDT"], market_types_json=["SPOT"], timeframe="1h",
+        params_snapshot_json={}, baseline_params_json={}, thresholds_snapshot_json={},
+        passed=False, evaluation_scope="params_only_prompt_not_replayed", created_by=1,
+    ))
+    session.commit()
+    rows = LabBacktestService(session).list_runs(trading_mode="testnet", user_id=1, limit=2)
+    assert len(rows) == 1
+    assert rows[0]["owner_user_id"] == 1
+    assert rows[0]["symbols"] == ["ETHUSDT"]
     session.close()

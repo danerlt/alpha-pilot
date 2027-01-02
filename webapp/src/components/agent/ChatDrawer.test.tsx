@@ -166,6 +166,42 @@ describe("ChatDrawer 交易智能体构建器", () => {
     expect(await screen.findByTestId("drawer-error")).toHaveTextContent("提案已过期，请重新生成");
   });
 
+  it("切换智能体时立即清空旧提案，避免残留展示", async () => {
+    const user = userEvent.setup();
+    stubTwoAgents();
+    renderDrawer();
+    const select = await screen.findByTestId("agent-select");
+    await user.selectOptions(select, "7");
+    await user.click(await screen.findByTestId("propose-version"));
+    await user.click(screen.getByText("确认"));
+    expect(await screen.findByTestId("proposal-31")).toBeInTheDocument();
+    server.use(
+      http.get("/api/agent/trading-agents/:id/proposals", async ({ params }) => {
+        if (Number(params.id) === 8) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          return HttpResponse.json({ success: true, code: "0", message: "ok", data: [] });
+        }
+        return HttpResponse.json({
+          success: true,
+          code: "0",
+          message: "ok",
+          data: [{
+            id: 31,
+            agent_id: 7,
+            status: "draft",
+            rationale: "根据回放证据收紧止损。",
+            spec_diff: [],
+            params_diff: [],
+          }],
+        });
+      }),
+    );
+    await user.selectOptions(select, "8");
+    expect(screen.queryByTestId("proposal-31")).toBeNull();
+    expect(await screen.findByTestId("proposal-panel")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("proposal-31")).toBeNull());
+  });
+
   it("绑定智能体 A 后切换到 B，再次对话不带旧 session_id", async () => {
     const user = userEvent.setup();
     stubTwoAgents();

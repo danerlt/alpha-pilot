@@ -740,9 +740,10 @@ export const handlers = [
     ];
     return ok(mockAgentState.proposals[0]);
   }),
-  http.get("/api/agent/trading-agents/:id/proposals", async () => {
+  http.get("/api/agent/trading-agents/:id/proposals", async ({ params }) => {
     await delay(LATENCY);
-    return ok(mockAgentState.proposals ?? []);
+    const rows = (mockAgentState.proposals ?? []).filter((p) => Number(p.agent_id) === Number(params.id));
+    return ok(rows);
   }),
   http.post("/api/agent/proposals/:id/accept", async ({ params }) => {
     await delay(LATENCY);

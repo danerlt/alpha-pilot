@@ -502,7 +502,7 @@ def _check_stop(
 
 def _apply_signal(
     state: _WindowState, *, signal: str, bar: ReplayBar, atr_entry: float, market_type: str,
-    params: ReplayParams, fee_rate: float, slippage: float, funding_rate: float,
+    params: ReplayParams, fee_rate: float, slippage: float, funding_rate: float, close_only: bool = False,
 ) -> None:
     if signal not in {"LONG_SIGNAL", "SHORT_SIGNAL"}:
         return
@@ -512,11 +512,15 @@ def _apply_signal(
             _close_position(state, exit_price=bar.open, exit_time=bar.open_time, reason="reverse_close", market_type=market_type, params=params, fee_rate=fee_rate, slippage=slippage, funding_rate=funding_rate)
         return
     if state.position is None:
+        if close_only:
+            return
         _open_position(state, side=want, price=bar.open, when=bar.open_time, atr_entry=atr_entry, params=params)
         return
     if state.position.side == want:
         return
     _close_position(state, exit_price=bar.open, exit_time=bar.open_time, reason="reverse_close", market_type=market_type, params=params, fee_rate=fee_rate, slippage=slippage, funding_rate=funding_rate)
+    if close_only:
+        return
     _open_position(state, side=want, price=bar.open, when=bar.open_time, atr_entry=atr_entry, params=params)
 
 
@@ -586,16 +590,16 @@ def replay_window(
             if _finite(atr_prev) and params.signal_weight > 0:
                 vol_prev = indicators["vol_20"][idx - 1]
                 regime_ok = _finite(vol_prev) and params.min_volatility <= float(vol_prev) <= params.max_volatility
-                if regime_ok or state.position is not None:
-                    if regime_ok or (state.position is not None and (
-                        (state.position.side == "LONG" and state.pending_signal == "SHORT_SIGNAL")
-                        or (state.position.side == "SHORT" and state.pending_signal == "LONG_SIGNAL")
-                    )):
-                        _apply_signal(
-                            state, signal=state.pending_signal, bar=bar, atr_entry=float(atr_prev),
-                            market_type=market_type, params=params, fee_rate=fee_rate,
-                            slippage=slippage, funding_rate=funding_rate,
-                        )
+                reverse = state.position is not None and (
+                    (state.position.side == "LONG" and state.pending_signal == "SHORT_SIGNAL")
+                    or (state.position.side == "SHORT" and state.pending_signal == "LONG_SIGNAL")
+                )
+                if regime_ok or reverse:
+                    _apply_signal(
+                        state, signal=state.pending_signal, bar=bar, atr_entry=float(atr_prev),
+                        market_type=market_type, params=params, fee_rate=fee_rate,
+                        slippage=slippage, funding_rate=funding_rate, close_only=(not regime_ok),
+                    )
         state.pending_signal = None
         _check_stop(state, bar, market_type=market_type, params=params, fee_rate=fee_rate, slippage=slippage, funding_rate=funding_rate)
         _mark_to_market(state, bar, params)

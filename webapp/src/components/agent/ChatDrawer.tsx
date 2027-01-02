@@ -108,6 +108,8 @@ export function ChatDrawer({
     if (!agentId) {
       setMemories([]);
       setMemoryNote(null);
+      setProposals([]);
+      setActiveProposalId(null);
       return;
     }
     agentApi.tradingAgent(agentId).then((detail) => {
@@ -148,6 +150,8 @@ export function ChatDrawer({
   const switchAgent = (nextAgentId: number | null) => {
     if (nextAgentId === agentId) return;
     resetConversation();
+    setProposals([]);
+    setActiveProposalId(null);
     setAgentId(nextAgentId);
   };
 

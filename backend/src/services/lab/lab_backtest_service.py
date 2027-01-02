@@ -6,7 +6,7 @@ import subprocess
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from src.common.exception.errors import ServiceException
@@ -14,7 +14,11 @@ from src.common.response.response_code import ErrorCode
 from src.models.lab_backtest_run import LabBacktestRun
 from src.models.lab_candidate import LabCandidate
 from src.models.trading_agent import TradingAgent, TradingAgentVersion
-from src.services.agent.trading_agent_spec import snapshot_learnable_params
+from src.services.agent.trading_agent_spec import (
+    ALLOWED_SYMBOLS,
+    ALLOWED_TIMEFRAMES,
+    snapshot_learnable_params,
+)
 from src.services.lab.candle_replay import (
     EVALUATION_SCOPE_PARAMS,
     EVALUATION_SCOPE_PROMPT,
@@ -26,7 +30,8 @@ from src.services.lab.candle_replay import (
 from src.services.lab.evolution_config import get_thresholds
 from src.services.lab.historical_validator import HistoricalValidator
 from src.services.lab.parameter_version_service import ParameterVersionService
-from src.services.lab.whitelist import merge_params
+from src.services.lab.proposal_params import PROPOSAL_PARAM_KEYS, validate_proposal_params
+from src.services.lab.whitelist import merge_params, validate_candidate_params
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +53,49 @@ def _evaluation_scope_for(*, agent_version_id: int | None) -> str:
     if agent_version_id is not None:
         return EVALUATION_SCOPE_PROMPT
     return EVALUATION_SCOPE_PARAMS
+
+
+def _validation_error(message: str, reason_code: str, extra: dict[str, Any] | None = None) -> None:
+    details = {"reason_code": reason_code}
+    if extra:
+        details.update(extra)
+    raise ServiceException(message, error_code=ErrorCode.VALIDATION_ERROR, details=details)
+
+
+def validate_readonly_request(
+    *, symbols: list[str] | None, market_types: list[str] | None, timeframe: str | None, params: dict[str, Any] | None,
+) -> tuple[list[str] | None, list[str] | None, str | None, dict[str, Any] | None]:
+    """校验只读试跑的外部输入。非法值一律 VALIDATION_ERROR，避免落到 500。"""
+    clean_symbols = None
+    clean_markets = None
+    clean_tf = None
+    clean_params = None
+    if timeframe is not None:
+        clean_tf = str(timeframe).strip()
+        if clean_tf not in ALLOWED_TIMEFRAMES:
+            _validation_error("timeframe 不在允许集合内", "invalid_timeframe", {"timeframe": timeframe})
+    if symbols is not None:
+        if not isinstance(symbols, list) or not symbols:
+            _validation_error("symbols 必须是非空数组", "invalid_symbols")
+        clean_symbols = [str(item).upper() for item in symbols]
+        bad = [item for item in clean_symbols if item not in ALLOWED_SYMBOLS]
+        if bad:
+            _validation_error(f"本步只允许 BTCUSDT、ETHUSDT: {', '.join(bad)}", "invalid_symbols", {"symbols": bad})
+    if market_types is not None:
+        if not isinstance(market_types, list) or not market_types:
+            _validation_error("market_types 必须是非空数组", "invalid_market_types")
+        clean_markets = [normalize_market_type(item) for item in market_types]
+        bad_markets = [item for item in clean_markets if item not in {"SPOT", "FUTURES"}]
+        if bad_markets:
+            _validation_error(f"market_types 只允许 SPOT、FUTURES: {', '.join(bad_markets)}", "invalid_market_types", {"market_types": bad_markets})
+    if params is not None:
+        if not isinstance(params, dict):
+            _validation_error("params 必须是对象", "invalid_params")
+        clean_params = validate_candidate_params(params)
+        proposal_subset = {key: clean_params[key] for key in clean_params if key in PROPOSAL_PARAM_KEYS}
+        if proposal_subset:
+            validate_proposal_params(proposal_subset)
+    return clean_symbols, clean_markets, clean_tf, clean_params
 
 
 class LabBacktestService:
@@ -100,11 +148,25 @@ class LabBacktestService:
         params: dict[str, Any] | None = None, candidate_id: int | None = None,
         agent_version_id: int | None = None, as_of: datetime | None = None,
     ) -> dict[str, Any]:
+        symbols, market_types, timeframe, params = validate_readonly_request(
+            symbols=symbols, market_types=market_types, timeframe=timeframe, params=params,
+        )
         thresholds = get_thresholds(self._session, trading_mode)
         owner_user_id = user_id
         scope_symbols, scope_markets, scope_tf = default_scope_for_candidate(None)
         eval_params = dict(params or {})
-        version = None
+        candidate = None
+        if candidate_id is not None:
+            candidate = self._session.get(LabCandidate, candidate_id)
+            if candidate is None or candidate.trading_mode != trading_mode:
+                raise ServiceException("候选不存在", error_code=ErrorCode.NOT_FOUND)
+            eval_params = merge_params(baseline_learnable_params(self._session, trading_mode), candidate.params_json)
+            if candidate.agent_version_id is not None:
+                if agent_version_id is not None and int(agent_version_id) != int(candidate.agent_version_id):
+                    _validation_error("candidate_id 与 agent_version_id 不一致", "candidate_version_mismatch")
+                agent_version_id = int(candidate.agent_version_id)
+            elif agent_version_id is not None:
+                _validation_error("candidate_id 与 agent_version_id 不一致", "candidate_version_mismatch")
         if agent_version_id is not None:
             version = self._session.get(TradingAgentVersion, agent_version_id)
             if version is None or version.trading_mode != trading_mode:
@@ -116,17 +178,10 @@ class LabBacktestService:
             scope_symbols = [str(item).upper() for item in (version.symbols or [])]
             scope_markets = [normalize_market_type(item) for item in (version.market_types or [])]
             scope_tf = version.timeframe
-        if candidate_id is not None:
-            candidate = self._session.get(LabCandidate, candidate_id)
-            if candidate is None or candidate.trading_mode != trading_mode:
-                raise ServiceException("候选不存在", error_code=ErrorCode.NOT_FOUND)
-            eval_params = merge_params(baseline_learnable_params(self._session, trading_mode), candidate.params_json)
-            if candidate.agent_version_id and agent_version_id is None:
-                agent_version_id = candidate.agent_version_id
         if symbols:
-            scope_symbols = [str(item).upper() for item in symbols]
+            scope_symbols = symbols
         if market_types:
-            scope_markets = [normalize_market_type(item) for item in market_types]
+            scope_markets = market_types
         if timeframe:
             scope_tf = timeframe
         baseline = baseline_learnable_params(self._session, trading_mode)
@@ -237,17 +292,18 @@ class LabBacktestService:
             self._session.execute(
                 select(LabBacktestRun)
                 .where(LabBacktestRun.trading_mode == trading_mode)
+                .where(
+                    or_(
+                        LabBacktestRun.agent_version_id.is_(None),
+                        LabBacktestRun.owner_user_id == user_id,
+                    )
+                )
                 .order_by(LabBacktestRun.id.desc())
                 .limit(limit)
             )
             .scalars()
         )
-        out = []
-        for row in rows:
-            if row.agent_version_id is not None and row.owner_user_id != user_id:
-                continue
-            out.append(self.to_read(row))
-        return out
+        return [self.to_read(row) for row in rows]
 
     def get_run(self, *, run_id: int, trading_mode: str, user_id: int) -> dict[str, Any]:
         row = self._session.get(LabBacktestRun, run_id)

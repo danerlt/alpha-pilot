@@ -90,6 +90,52 @@ def test_readonly_backtest_and_history_validate_contract(engine):
     assert denied.json()["code"] == "400004"
 
 
+def test_readonly_backtest_rejects_invalid_inputs(engine):
+    trader = _client(engine, role="trader")
+    for body in (
+        {"timeframe": "3m"},
+        {"symbols": ["SOLUSDT"]},
+        {"market_types": ["coinm"]},
+        {"params": {"size_scale": "nan"}},
+        {"params": {"leverage": 5}},
+    ):
+        resp = trader.post("/api/lab/backtests/run", json=body)
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["success"] is False
+        assert payload["code"] == "400002"
+
+
+def test_readonly_candidate_id_enforces_owner_and_version_scope(engine):
+    from src.services.agent.pilot_agent import PilotAgentService
+    from src.services.agent.trading_agent_service import TradingAgentService
+    from tests.unit.agent.test_trading_agent_builder import _chat, _draft_final, _NullAdapter
+    from tests.unit.agent.test_trading_agent_builder import _SeqLLM as BuilderLLM
+
+    with Session(engine) as s:
+        seed_candles(s, symbols=["BTCUSDT", "ETHUSDT"], market_types=["SPOT"], n=240)
+        svc = PilotAgentService(s, BuilderLLM([_draft_final()]), _NullAdapter())
+        events = _chat(svc, "生成草稿")
+        draft_id = next(e for e in events if e["event"] == "draft")["data"]["draft_id"]
+        saved = TradingAgentService(s).save_draft(draft_id=draft_id, trading_mode="testnet", user_id=1)
+        detail = TradingAgentService(s).submit_version_to_lab(
+            version_id=saved["version_id"], trading_mode="testnet", user_id=1,
+        )
+    other = _client(engine, role="trader", user_id=2)
+    hidden = other.post("/api/lab/backtests/run", json={"candidate_id": detail["id"]})
+    assert hidden.json()["success"] is False
+    assert hidden.json()["code"] == "400005"
+    owner = _client(engine, role="trader", user_id=1)
+    run = owner.post("/api/lab/backtests/run", json={"candidate_id": detail["id"]})
+    assert run.json()["success"] is True
+    data = run.json()["data"]
+    assert data["symbols"] == ["BTCUSDT", "ETHUSDT"]
+    assert data["market_types"] == ["SPOT"]
+    assert data["timeframe"] == "1h"
+    mismatch = owner.post("/api/lab/backtests/run", json={"candidate_id": detail["id"], "agent_version_id": saved["version_id"] + 99})
+    assert mismatch.json()["code"] == "400002"
+
+
 def test_proposal_api_owner_only_and_stale(engine):
     from src.services.agent.pilot_agent import PilotAgentService
     from src.services.agent.trading_agent_service import TradingAgentService

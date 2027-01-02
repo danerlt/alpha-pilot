@@ -143,6 +143,13 @@ class TradingAgentProposalService:
             cand = self._session.get(LabCandidate, candidate_id)
             if cand is None or cand.trading_mode != trading_mode:
                 self._not_found("候选不存在")
+            if cand.agent_version_id is not None:
+                linked = self._session.get(TradingAgentVersion, cand.agent_version_id)
+                if linked is None or linked.trading_mode != trading_mode or linked.agent_id != agent.id:
+                    self._not_found("候选不存在")
+                linked_agent = self._agents.get_agent(agent_id=linked.agent_id, trading_mode=trading_mode, user_id=user_id)
+                if linked_agent.id != agent.id:
+                    self._not_found("候选不存在")
             candidate_payload = {"id": cand.id, "history_status": cand.history_status, "history_result": cand.history_result, "stage": cand.stage}
             if cand.stage in {"SHADOW", "CANARY"}:
                 shadow_metrics = LabService(self._session).compare_metrics(cand)
