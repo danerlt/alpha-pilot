@@ -282,6 +282,13 @@ export const labApi = {
     http<WireLabCandidate>(`/api/lab/candidates/${id}/history-validate`, {
       method: "POST",
     }).then(fromWireLabCandidate),
+  backtests: () => http<Record<string, unknown>[]>("/api/lab/backtests"),
+  backtest: (runId: string | number) => http<Record<string, unknown>>(`/api/lab/backtests/${runId}`),
+  runBacktest: (body: Record<string, unknown> = {}) =>
+    http<Record<string, unknown>>("/api/lab/backtests/run", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   learningRecords: (query: LabLearningRecordQuery = {}) =>
     http<WireLabLearningRecord[]>(`/api/lab/learning-records${labLearningQuery(query)}`).then((ws) =>
       ws.map(fromWireLabLearningRecord),
@@ -427,10 +434,22 @@ export const agentApi = {
     http<{ draft_id: number; status: string }>(`/api/agent/drafts/${draftId}/discard`, {
       method: "POST",
     }),
-  submitVersionToLab: (versionId: string | number) =>
+  submitVersionToLab: (versionId: string | number, proposalId?: number | null) =>
     http<WireLabCandidate>(`/api/agent/trading-agent-versions/${versionId}/submit-lab`, {
       method: "POST",
+      body: JSON.stringify(proposalId == null ? {} : { proposal_id: proposalId }),
     }).then(fromWireLabCandidate),
+  proposeVersion: (agentId: string | number, body: { candidate_id?: number; focus?: string } = {}) =>
+    http<Record<string, unknown>>(`/api/agent/trading-agents/${agentId}/propose-version`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  proposals: (agentId: string | number) =>
+    http<Record<string, unknown>[]>(`/api/agent/trading-agents/${agentId}/proposals`),
+  acceptProposal: (proposalId: string | number) =>
+    http<Record<string, unknown>>(`/api/agent/proposals/${proposalId}/accept`, { method: "POST" }),
+  discardProposal: (proposalId: string | number) =>
+    http<Record<string, unknown>>(`/api/agent/proposals/${proposalId}/discard`, { method: "POST" }),
 };
 
 export const adminApi = {

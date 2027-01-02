@@ -36,6 +36,9 @@ describe("Lab 契约 v1 展示", () => {
     expect(screen.getAllByText("自动生成").length).toBeGreaterThan(0);
     expect(screen.getAllByText("人工提交").length).toBeGreaterThan(0);
     expect(screen.getByText("历史验证 待验证")).toBeInTheDocument();
+    expect(screen.getAllByText(/params_only_prompt_not_replayed/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/提示词\/思路变更的真实效果须由影子运行验证/).length).toBeGreaterThan(0);
+    expect(screen.getByText("回放历史")).toBeInTheDocument();
     expect(screen.getAllByText("当前上线版本").length).toBeGreaterThan(0);
     expect(screen.getAllByText("当前灰度版本").length).toBeGreaterThan(0);
     expect(screen.getAllByText("版本 10").length).toBeGreaterThan(0);

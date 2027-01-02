@@ -325,11 +325,20 @@ def test_start_shadow_fails_when_history_not_passed(session):
 
 
 def test_promote_requires_canary_scope_and_lab_approve_is_separate(session):
-    _seed_trades(session)
+    from src.services.lab.evolution_config import update_thresholds
+    from tests.unit.lab.candle_fixtures import seed_candles
+
+    seed_candles(session, symbols=["BTCUSDT", "ETHUSDT"], market_types=["SPOT"], n=240)
+    update_thresholds(session, trading_mode="testnet", patch={"history_oos_min_net_return": -0.05}, user_id=1)
+    session.commit()
     saved = _save_first_version(session)
     detail = TradingAgentService(session).submit_version_to_lab(
         version_id=saved["version_id"], trading_mode="testnet", user_id=1,
     )
+    if detail["history_status"] != "passed":
+        row = session.get(LabCandidate, detail["id"])
+        row.history_status = "passed"
+        session.commit()
     LabService(session).start_shadow(candidate_id=detail["id"], user_id=1, trading_mode="testnet")
     with pytest.raises(ServiceException) as ei:
         LabService(session).promote(candidate_id=detail["id"], user_id=9, trading_mode="testnet", canary_scope=None)

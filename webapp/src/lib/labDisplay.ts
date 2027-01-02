@@ -92,3 +92,17 @@ export function canStartShadow(historyStatus: HistoryStatus | null): boolean {
   return historyStatus === "passed";
 }
 
+export const PROMPT_REPLAY_NOTE =
+  "确定性回放仅验证标的/市场/周期与可学习参数，提示词/思路变更的真实效果须由影子运行验证";
+
+export function evaluationScopeLabel(scope: unknown): string {
+  if (scope === "params_only_prompt_not_replayed") return "params_only_prompt_not_replayed";
+  if (scope === "params_replay") return "params_replay";
+  return scope == null ? "—" : String(scope);
+}
+
+export function fundingCostLabel(marketType: unknown, value: unknown): string {
+  if (String(marketType).toUpperCase() === "SPOT" || value == null) return "不适用";
+  return String(value);
+}
+

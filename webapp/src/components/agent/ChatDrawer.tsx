@@ -57,8 +57,10 @@ export function ChatDrawer({
   const [memories, setMemories] = useState<Array<{ id: number; content: string }>>([]);
   const [confirming, setConfirming] = useState<{ msgId: string; actionId: string } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<
-    null | "save" | "discard" | "submit" | "start" | "canary" | "live" | "rollback"
+    null | "save" | "discard" | "submit" | "start" | "canary" | "live" | "rollback" | "propose" | "accept-proposal" | "discard-proposal"
   >(null);
+  const [proposals, setProposals] = useState<Array<Record<string, unknown>>>([]);
+  const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
   const [rollbackSlot, setRollbackSlot] = useState<LabSlot | "">("");
   const [rollbackReason, setRollbackReason] = useState("drawer rollback");
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -106,6 +108,8 @@ export function ChatDrawer({
     if (!agentId) {
       setMemories([]);
       setMemoryNote(null);
+      setProposals([]);
+      setActiveProposalId(null);
       return;
     }
     agentApi.tradingAgent(agentId).then((detail) => {
@@ -113,6 +117,9 @@ export function ChatDrawer({
       setMemories(detail.memories.map((m) => ({ id: m.id, content: m.content })));
       if (detail.current_version_id) setSavedVersionId(detail.current_version_id);
     }).catch(() => {});
+    agentApi.proposals(agentId).then((rows) => {
+      setProposals(rows);
+    }).catch(() => setProposals([]));
   }, [agentId]);
 
   useEffect(() => {
@@ -143,6 +150,8 @@ export function ChatDrawer({
   const switchAgent = (nextAgentId: number | null) => {
     if (nextAgentId === agentId) return;
     resetConversation();
+    setProposals([]);
+    setActiveProposalId(null);
     setAgentId(nextAgentId);
   };
 
@@ -268,6 +277,24 @@ export function ChatDrawer({
       } else if (pendingConfirm === "live" && candidate) {
         const row = await labApi.promote(candidate.id);
         setCandidate(row);
+      } else if (pendingConfirm === "propose" && agentId) {
+        await agentApi.proposeVersion(agentId);
+        const rows = await agentApi.proposals(agentId);
+        setProposals(rows);
+      } else if (pendingConfirm === "accept-proposal" && activeProposalId) {
+        try {
+          const accepted = await agentApi.acceptProposal(activeProposalId);
+          const versionId = Number(accepted.version_id);
+          if (Number.isFinite(versionId)) setSavedVersionId(versionId);
+          if (agentId) setProposals(await agentApi.proposals(agentId));
+        } catch (e) {
+          const message = e instanceof Error ? e.message : "确认提案失败";
+          setActionError(message.includes("proposal_stale") || message.includes("过期") ? "提案已过期，请重新生成" : message);
+          return;
+        }
+      } else if (pendingConfirm === "discard-proposal" && activeProposalId) {
+        await agentApi.discardProposal(activeProposalId);
+        if (agentId) setProposals(await agentApi.proposals(agentId));
       } else if (pendingConfirm === "rollback") {
         if (rollbackSlot !== "live" && rollbackSlot !== "canary") {
           setActionError("回滚必须指定 slot");
@@ -398,6 +425,79 @@ export function ChatDrawer({
                 )}
               </div>
             ),
+          )}
+
+          {agentId && (
+            <div className="rounded-sm border border-violet/30 bg-bg-2 p-3" data-testid="proposal-panel">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-sm font-semibold text-fg-1">版本提案</div>
+                <button
+                  data-testid="propose-version"
+                  onClick={() => setPendingConfirm("propose")}
+                  className="cursor-pointer rounded-xs bg-violet px-2 py-1 text-micro font-semibold text-bg-0"
+                >
+                  基于证据生成版本提案
+                </button>
+              </div>
+              <div className="mb-2 text-micro text-fg-4">
+                evaluation_scope=params_only_prompt_not_replayed。确定性回放仅验证标的/市场/周期与可学习参数，提示词/思路变更的真实效果须由影子运行验证
+              </div>
+              {proposals.filter((p) => p.status === "draft").length === 0 ? (
+                <div className="text-micro text-fg-4">暂无待确认提案</div>
+              ) : (
+                proposals.filter((p) => p.status === "draft").map((proposal) => (
+                  <div key={String(proposal.id)} className="mt-2 rounded-xs border border-line-soft p-2" data-testid={`proposal-${proposal.id}`}>
+                    <div className="text-micro text-fg-2">{String(proposal.rationale ?? "")}</div>
+                    <div className="mt-1 font-mono text-micro text-fg-4">客观证据已由服务端聚合，模型不得自评。</div>
+                    <table className="mt-2 w-full text-left text-micro">
+                      <thead className="font-mono text-fg-4">
+                        <tr><th>规格字段</th><th>当前</th><th>提案</th><th>变化</th></tr>
+                      </thead>
+                      <tbody>
+                        {(Array.isArray(proposal.spec_diff) ? proposal.spec_diff as Array<Record<string, unknown>> : []).map((row) => (
+                          <tr key={String(row.field)} className="border-t border-line-soft">
+                            <td className="py-1 font-mono">{String(row.field)}</td>
+                            <td>{formatDiffValue(row.old)}</td>
+                            <td>{formatDiffValue(row.new)}</td>
+                            <td>{String(row.change)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <table className="mt-2 w-full text-left text-micro">
+                      <thead className="font-mono text-fg-4">
+                        <tr><th>参数</th><th>基线</th><th>提案后</th></tr>
+                      </thead>
+                      <tbody>
+                        {(Array.isArray(proposal.params_diff) ? proposal.params_diff as Array<Record<string, unknown>> : []).map((row) => (
+                          <tr key={String(row.key)} className="border-t border-line-soft">
+                            <td className="py-1 font-mono">{String(row.key)}</td>
+                            <td>{formatDiffValue(row.before)}</td>
+                            <td>{formatDiffValue(row.after)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="mt-2 flex gap-1.5">
+                      <button
+                        data-testid={`accept-proposal-${proposal.id}`}
+                        onClick={() => { setActiveProposalId(Number(proposal.id)); setPendingConfirm("accept-proposal"); }}
+                        className="cursor-pointer rounded-xs bg-violet px-2 py-1 text-micro font-semibold text-bg-0"
+                      >
+                        确认保存为新版本
+                      </button>
+                      <button
+                        data-testid={`discard-proposal-${proposal.id}`}
+                        onClick={() => { setActiveProposalId(Number(proposal.id)); setPendingConfirm("discard-proposal"); }}
+                        className="cursor-pointer rounded-xs border border-line px-2 py-1 text-micro text-fg-2"
+                      >
+                        丢弃
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           )}
 
           {draft && (

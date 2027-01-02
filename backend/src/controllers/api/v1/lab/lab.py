@@ -17,6 +17,7 @@ from src.configs.app_configs import get_settings
 from src.db.session import get_db
 from src.schemas.lab_read import (
     LabActiveVersionsRead,
+    LabBacktestRunRead,
     LabCandidateRead,
     LabEvolutionStatusRead,
     LabHistoryItemRead,
@@ -25,6 +26,7 @@ from src.schemas.lab_read import (
 )
 from src.services.events.outbox import OutboxWriter
 from src.services.lab.evolution_controller import EvolutionController
+from src.services.lab.lab_backtest_service import LabBacktestService
 from src.services.lab.lab_service import LabService
 from src.services.lab.learning_recorder import LearningRecorder
 from src.services.lab.parameter_version_service import ParameterVersionService
@@ -56,6 +58,15 @@ class LabRollbackCreate(BaseModel):
 
 class LabEvolutionControlCreate(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
+
+
+class LabBacktestRunCreate(BaseModel):
+    symbols: list[str] | None = None
+    market_types: list[str] | None = None
+    timeframe: str | None = None
+    params: dict | None = None
+    candidate_id: int | None = None
+    agent_version_id: int | None = None
 
 
 def _mode() -> str:
@@ -161,6 +172,43 @@ def terminate_candidate(
         trading_mode=_mode(), reason=body.reason,
     )
     return svc.candidate_detail(row)
+
+
+@router.post("/backtests/run", response_model=Response[LabBacktestRunRead])
+@api_response()
+def run_lab_backtest(
+    body: LabBacktestRunCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.submit_candidate")),
+):
+    """只读试跑 BTC/ETH 回放并落库，不改写任何候选 history_status。"""
+    return LabBacktestService(db).run_readonly(
+        trading_mode=_mode(), user_id=current_user.id, symbols=body.symbols,
+        market_types=body.market_types, timeframe=body.timeframe, params=body.params,
+        candidate_id=body.candidate_id, agent_version_id=body.agent_version_id,
+    )
+
+
+@router.get("/backtests", response_model=Response[list[LabBacktestRunRead]])
+@api_response()
+def list_lab_backtests(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.view")),
+):
+    """回放历史列表。智能体试跑记录按 owner_user_id 过滤。"""
+    return LabBacktestService(db).list_runs(trading_mode=_mode(), user_id=current_user.id, limit=limit)
+
+
+@router.get("/backtests/{run_id}", response_model=Response[LabBacktestRunRead])
+@api_response()
+def get_lab_backtest(
+    run_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_permission("lab.view")),
+):
+    """单次回放完整报告。跨模式或越权统一 404。"""
+    return LabBacktestService(db).get_run(run_id=run_id, trading_mode=_mode(), user_id=current_user.id)
 
 
 @router.get("/history", response_model=Response[list[LabHistoryItemRead]])

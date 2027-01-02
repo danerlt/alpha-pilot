@@ -1,12 +1,15 @@
 """Configurable evolution thresholds (Q2–Q6). Changes are audited."""
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.common.exception.errors import ServiceException
+from src.common.response.response_code import ErrorCode
 from src.models.audit_log import AuditLog
 from src.models.system_setting import SystemSetting
 
@@ -28,7 +31,59 @@ DEFAULT_THRESHOLDS: dict[str, Any] = {
     "rollback_window_days": 7,
     "rollback_underperform_fraction": 0.20,
     "degrade_size_scale_mult": 0.50,
+    "history_min_candles": 120,
+    "history_is_ratio": 0.70,
+    "history_oos_min_trades": 5,
+    "history_oos_min_net_return": 0.0,
+    "history_oos_max_dd_abs": 0.20,
+    "history_oos_trimmed_loss_max": 0.02,
+    "history_funding_rate_8h": 0.0001,
 }
+
+THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
+    "history_min_candles": (60, 1000),
+    "history_is_ratio": (0.50, 0.85),
+    "history_oos_min_trades": (3, 200),
+    "history_oos_min_net_return": (-0.05, 0.50),
+    "history_oos_max_dd_abs": (0.05, 0.35),
+    "history_max_dd_rel": (0.0, 0.50),
+    "history_oos_trimmed_loss_max": (0.0, 0.10),
+    "history_funding_rate_8h": (0.0, 0.005),
+}
+INTEGER_THRESHOLD_KEYS = frozenset({"history_min_candles", "history_oos_min_trades"})
+
+
+def _validate_threshold_patch(patch: dict[str, Any]) -> None:
+    for key, (lo, hi) in THRESHOLD_BOUNDS.items():
+        if key not in patch:
+            continue
+        raw = patch[key]
+        if isinstance(raw, bool) or raw is None:
+            raise ServiceException(
+                f"{key} 必须是有限数值",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                details={"reason_code": "threshold_out_of_bounds", "key": key},
+            )
+        try:
+            number = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            raise ServiceException(
+                f"{key} 必须是有限数值",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                details={"reason_code": "threshold_out_of_bounds", "key": key},
+            ) from None
+        if not math.isfinite(number) or number < lo or number > hi:
+            raise ServiceException(
+                f"{key} 超出允许范围 [{lo}, {hi}]",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                details={"reason_code": "threshold_out_of_bounds", "key": key, "min": lo, "max": hi},
+            )
+        if key in INTEGER_THRESHOLD_KEYS and number != int(number):
+            raise ServiceException(
+                f"{key} 必须是整数",
+                error_code=ErrorCode.VALIDATION_ERROR,
+                details={"reason_code": "threshold_out_of_bounds", "key": key},
+            )
 
 
 def _setting_key(trading_mode: str, suffix: str) -> str:
@@ -53,6 +108,7 @@ def get_thresholds(session: Session, trading_mode: str) -> dict[str, Any]:
 def update_thresholds(
     session: Session, *, trading_mode: str, patch: dict[str, Any], user_id: int, reason: str = "",
 ) -> dict[str, Any]:
+    _validate_threshold_patch(patch)
     before = get_thresholds(session, trading_mode)
     after = deepcopy(before)
     after.update(patch)

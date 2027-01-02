@@ -9,6 +9,7 @@ import { Card, Pill } from "@/components/ui/atoms";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   useLabActiveVersions,
+  useLabBacktests,
   useLabCandidates,
   useLabEvolutionStatus,
   useLabHistory,
@@ -25,8 +26,11 @@ import {
   EVOLUTION_VS_HALT_COPY,
   ROLLBACK_CONFIRM_COPY,
   canStartShadow,
+  evaluationScopeLabel,
   formatParamValue,
+  fundingCostLabel,
   historyStatusLabel,
+  PROMPT_REPLAY_NOTE,
   labSourceLabel,
   labStageLabel,
   learningMarketLine,
@@ -91,6 +95,46 @@ function VersionSummary({
   );
 }
 
+function metricText(value: unknown): string {
+  if (value == null) return "—";
+  if (typeof value === "number") return value.toFixed(4);
+  return String(value);
+}
+
+function HistoryReplayPanel({ result }: { result: Record<string, unknown> }) {
+  const slices = Array.isArray(result.per_slice_results) ? result.per_slice_results as Array<Record<string, unknown>> : [];
+  const oos = (result.oos_metrics ?? result.oos ?? {}) as Record<string, unknown>;
+  const isMetrics = (result.is_metrics ?? result.is ?? {}) as Record<string, unknown>;
+  const scope = result.evaluation_scope ?? "params_only_prompt_not_replayed";
+  return (
+    <div className="mb-3 rounded-sm border border-line-soft bg-bg-3 px-3 py-2 text-[11px] text-fg-3" data-testid="history-replay-panel">
+      <div className="font-mono text-fg-2">
+        验证模式 {String(result.validation_mode ?? "—")} · evaluation_scope={evaluationScopeLabel(scope)}
+      </div>
+      <div className="mt-1 text-fg-4">{PROMPT_REPLAY_NOTE}</div>
+      <div className="mt-2 grid gap-1 font-mono">
+        <div>IS 净收益 {metricText(isMetrics.net_return_pct)} · 回撤 {metricText(isMetrics.max_drawdown_pct)} · 笔数 {metricText(isMetrics.trade_count)} · 胜率 {metricText(isMetrics.win_rate)} · 盈亏比 {metricText(isMetrics.profit_factor)}</div>
+        <div>OOS 净收益 {metricText(oos.net_return_pct ?? result.oos_net_return_pct)} · 盯市回撤 {metricText(oos.max_drawdown_pct ?? result.oos_max_drawdown_pct)} · 笔数 {metricText(oos.trade_count)} · 胜率 {metricText(oos.win_rate)} · 盈亏比 {metricText(oos.profit_factor)}</div>
+        <div>剔除极值收益 {metricText(oos.trimmed_net_return_pct)} · 永续资金费率 {fundingCostLabel((result.market_types as string[] | undefined)?.[0], oos.total_funding_cost_pct)}</div>
+        {result.reason ? <div>失败原因码 {String(result.reason)}</div> : null}
+      </div>
+      {slices.length > 0 && (
+        <div className="mt-2 flex flex-col gap-1">
+          {slices.map((slice, idx) => {
+            const sliceOos = (slice.oos ?? {}) as Record<string, unknown>;
+            return (
+              <div key={`${slice.symbol}-${slice.market_type}-${idx}`} className="font-mono">
+                {String(slice.symbol)} / {String(slice.market_type)} · {slice.passed ? "通过" : "未通过"} · OOS {metricText(sliceOos.net_return_pct)} · 资金费率 {fundingCostLabel(slice.market_type, sliceOos.total_funding_cost_pct)}
+                {slice.reason ? ` · ${String(slice.reason)}` : ""}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CandidateCard({
   c,
   canSubmit,
@@ -149,12 +193,7 @@ function CandidateCard({
         </div>
       )}
 
-      {c.historyResult && (
-        <div className="mb-3 rounded-sm border border-line-soft bg-bg-3 px-3 py-2 font-mono text-[11px] text-fg-3">
-          历史验证结果 {JSON.stringify(c.historyResult)}
-          {c.historyCheckedAt ? ` · ${c.historyCheckedAt}` : ""}
-        </div>
-      )}
+      {c.historyResult && <HistoryReplayPanel result={c.historyResult} />}
 
       {isTerminal ? (
         <div className="text-xs text-fg-4">
@@ -330,6 +369,7 @@ export default function Lab() {
   const versionsQuery = useLabVersions();
   const activeQuery = useLabActiveVersions();
   const evolutionQuery = useLabEvolutionStatus();
+  const { data: backtests = [] } = useLabBacktests();
   const versions = versionsQuery.data ?? [];
   const active = activeQuery.data;
   const evolution = evolutionQuery.data;
@@ -357,6 +397,7 @@ export default function Lab() {
     void queryClient.invalidateQueries({ queryKey: qk.labVersions });
     void queryClient.invalidateQueries({ queryKey: qk.labActiveVersions });
     void queryClient.invalidateQueries({ queryKey: qk.labEvolution });
+    void queryClient.invalidateQueries({ queryKey: qk.labBacktests });
   }, [queryClient]);
 
   const start = async (c: LabCandidate) => {
@@ -590,6 +631,20 @@ export default function Lab() {
             ))}
           </Card>
         </div>
+
+        <Card title="回放历史">
+          <div className="mb-2 text-xs text-fg-4">{PROMPT_REPLAY_NOTE}</div>
+          {backtests.length === 0 ? (
+            <div className="text-xs text-fg-4">暂无回放记录</div>
+          ) : (
+            backtests.map((run) => (
+              <div key={String(run.id)} className="border-b border-line-soft py-2 font-mono text-[11px] text-fg-3" data-testid={`backtest-${run.id}`}>
+                #{String(run.id)} · {run.passed ? "通过" : "未通过"} · evaluation_scope={evaluationScopeLabel(run.evaluation_scope)}
+                {run.failure_reason ? ` · ${String(run.failure_reason)}` : ""}
+              </div>
+            ))
+          )}
+        </Card>
 
         <Card title="学习记录">
           {records.map((r) => (

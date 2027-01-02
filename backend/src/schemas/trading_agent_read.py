@@ -40,6 +40,7 @@ class TradingAgentVersionRead(BaseModel):
     created_by: int | None = None
     created_at: str | None = None
     source_draft_id: int | None = None
+    source_proposal_id: int | None = None
 
 
 class TradingAgentDetailRead(BaseModel):
@@ -95,3 +96,35 @@ class TradingAgentSaveOut(BaseModel):
 class TradingAgentDiscardOut(BaseModel):
     draft_id: int
     status: str
+
+
+class TradingAgentProposalRead(BaseModel):
+    id: int
+    agent_id: int
+    base_version_id: int
+    owner_user_id: int
+    source_backtest_run_id: int | None = None
+    source_candidate_id: int | None = None
+    evidence_snapshot: dict[str, Any]
+    rationale: str
+    proposed_spec: dict[str, Any]
+    spec_diff: list[dict[str, Any]]
+    proposed_params: dict[str, Any]
+    params_diff: list[dict[str, Any]]
+    status: str
+    saved_version_id: int | None = None
+    submitted_candidate_id: int | None = None
+    evaluation_scope: str
+    evaluation_scope_note: str
+    created_by: int | None = None
+    created_at: str | None = None
+    decided_by: int | None = None
+    decided_at: str | None = None
+
+
+class TradingAgentProposalAcceptOut(BaseModel):
+    proposal: TradingAgentProposalRead
+    agent_id: int
+    version_id: int
+    version_no: int
+    source_proposal_id: int | None = None

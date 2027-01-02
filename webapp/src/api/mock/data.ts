@@ -491,6 +491,13 @@ export const mockLabCandidates: LabCandidate[] = [
       fee_slippage: "计入手续费和滑点",
       candidate_net: 0.048,
       baseline_net: 0.039,
+      validation_mode: "candle_replay",
+      evaluation_scope: "params_only_prompt_not_replayed",
+      is_metrics: { net_return_pct: 0.04, max_drawdown_pct: 0.06, trade_count: 9, win_rate: 0.55, profit_factor: 1.3 },
+      oos_metrics: { net_return_pct: 0.02, max_drawdown_pct: 0.05, trade_count: 6, win_rate: 0.5, profit_factor: 1.1, trimmed_net_return_pct: 0.01, total_funding_cost_pct: null },
+      per_slice_results: [
+        { symbol: "BTCUSDT", market_type: "SPOT", passed: true, oos: { net_return_pct: 0.02, total_funding_cost_pct: null } },
+      ],
     },
     historyCheckedAt: "2026-06-23T10:00:00Z",
     baseVersionId: 10,

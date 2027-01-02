@@ -38,6 +38,7 @@ const mockAgentState = {
   agentId: null as number | null,
   draftStatus: "draft" as string,
   agents: [] as Array<Record<string, unknown>>,
+  proposals: [] as Array<Record<string, unknown>>,
   versions: [] as Array<Record<string, unknown>>,
   memories: [] as Array<Record<string, unknown>>,
   messages: [] as Array<Record<string, unknown>>,
@@ -470,9 +471,57 @@ export const handlers = [
     if (!c) return fail("400005", "候选不存在");
     c.historyStatus = "passed";
     c.historyCheckedAt = new Date().toISOString();
-    c.historyResult = { sample_count: c.sampleCount ?? 30, window: "14d", passed: true };
+    c.historyResult = {
+      sample_count: c.sampleCount ?? 30,
+      window: "14d",
+      passed: true,
+      validation_mode: "candle_replay",
+      evaluation_scope: "params_only_prompt_not_replayed",
+      oos_metrics: { net_return_pct: 0.02, max_drawdown_pct: 0.05, trade_count: 6, win_rate: 0.5, profit_factor: 1.2, trimmed_net_return_pct: 0.01, total_funding_cost_pct: null },
+      is_metrics: { net_return_pct: 0.03, max_drawdown_pct: 0.04, trade_count: 8, win_rate: 0.6, profit_factor: 1.4 },
+    };
     c.blockReason = undefined;
     return ok(wire.toWireLabCandidate(c));
+  }),
+  http.get("/api/lab/backtests", async () => {
+    await delay(LATENCY);
+    return ok([
+      {
+        id: 1,
+        trading_mode: "testnet",
+        passed: false,
+        failure_reason: "insufficient_candle_samples",
+        evaluation_scope: "params_only_prompt_not_replayed",
+        symbols: ["BTCUSDT"],
+        market_types: ["SPOT"],
+        timeframe: "1h",
+      },
+    ]);
+  }),
+  http.get("/api/lab/backtests/:id", async ({ params }) => {
+    await delay(LATENCY);
+    return ok({
+      id: Number(params.id),
+      trading_mode: "testnet",
+      passed: false,
+      evaluation_scope: "params_only_prompt_not_replayed",
+      symbols: ["BTCUSDT"],
+      market_types: ["SPOT"],
+      timeframe: "1h",
+    });
+  }),
+  http.post("/api/lab/backtests/run", async () => {
+    await delay(LATENCY);
+    return ok({
+      id: 2,
+      backtest_run_id: 2,
+      passed: false,
+      evaluation_scope: "params_replay",
+      symbols: ["BTCUSDT"],
+      market_types: ["SPOT"],
+      timeframe: "1h",
+      trading_mode: "testnet",
+    });
   }),
   http.get("/api/lab/learning-records", async ({ request }) => {
     await delay(LATENCY);
@@ -675,6 +724,46 @@ export const handlers = [
     await delay(LATENCY);
     mockAgentState.draftStatus = "discarded";
     return ok({ draft_id: Number(params.id), status: "discarded" });
+  }),
+  http.post("/api/agent/trading-agents/:id/propose-version", async ({ params }) => {
+    await delay(LATENCY);
+    mockAgentState.proposals = [
+      {
+        id: 31,
+        agent_id: Number(params.id),
+        status: "draft",
+        rationale: "根据回放证据收紧止损。",
+        evaluation_scope: "params_only_prompt_not_replayed",
+        spec_diff: [{ field: "thesis", old: "均线多头时提高关注。", new: "回撤后确认再提高关注。", change: "modified" }],
+        params_diff: [{ key: "sl_mult", before: 1.0, after: 1.2 }],
+      },
+    ];
+    return ok(mockAgentState.proposals[0]);
+  }),
+  http.get("/api/agent/trading-agents/:id/proposals", async ({ params }) => {
+    await delay(LATENCY);
+    const rows = (mockAgentState.proposals ?? []).filter((p) => Number(p.agent_id) === Number(params.id));
+    return ok(rows);
+  }),
+  http.post("/api/agent/proposals/:id/accept", async ({ params }) => {
+    await delay(LATENCY);
+    mockAgentState.proposals = (mockAgentState.proposals ?? []).map((p) =>
+      Number(p.id) === Number(params.id) ? { ...p, status: "accepted" } : p,
+    );
+    return ok({
+      proposal: { id: Number(params.id), status: "accepted" },
+      agent_id: 7,
+      version_id: 22,
+      version_no: 2,
+      source_proposal_id: Number(params.id),
+    });
+  }),
+  http.post("/api/agent/proposals/:id/discard", async ({ params }) => {
+    await delay(LATENCY);
+    mockAgentState.proposals = (mockAgentState.proposals ?? []).map((p) =>
+      Number(p.id) === Number(params.id) ? { ...p, status: "discarded" } : p,
+    );
+    return ok({ id: Number(params.id), status: "discarded" });
   }),
   http.post("/api/agent/trading-agent-versions/:id/submit-lab", async ({ params }) => {
     await delay(LATENCY);
