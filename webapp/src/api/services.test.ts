@@ -138,6 +138,23 @@ describe("第一阶段契约调用", () => {
     expect(ticker.openInterest).not.toBeNull();
   });
 
+  it("一键全平请求带上 confirmation: CLOSE ALL", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/commands/close-all", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          success: true,
+          code: "0",
+          message: "ok",
+          data: { task_id: "task_close_all_1" },
+        });
+      }),
+    );
+    await commandsApi.closeAll("manual_close_all");
+    expect(body).toMatchObject({ confirmation: "CLOSE ALL", reason: "manual_close_all" });
+  });
+
   it("人工恢复请求带上 confirmation: RESUME", async () => {
     let body: Record<string, unknown> | null = null;
     server.use(

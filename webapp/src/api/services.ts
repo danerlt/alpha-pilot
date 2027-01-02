@@ -492,9 +492,10 @@ export const settingsApi = {
 };
 
 export const commandsApi = {
-  closeAll: () =>
+  closeAll: (reason = "manual_close_all") =>
     http<{ task_id?: string; taskId?: string }>("/api/commands/close-all", {
       method: "POST",
+      body: JSON.stringify({ confirmation: "CLOSE ALL", reason }),
     }).then((r) => ({ taskId: r.task_id ?? r.taskId ?? "" })),
   pause: () => http<{ ok: boolean }>("/api/commands/pause", { method: "POST" }),
   resume: (reason = "manual_resume") =>

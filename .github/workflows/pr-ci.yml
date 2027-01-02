@@ -1,0 +1,140 @@
+name: PR CI
+
+# 指向 dev / main 的 PR 自动门禁。不改现有 deploy-*.yml。
+on:
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  backend-pytest:
+    name: 后端 pytest
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alphapilot
+          POSTGRES_PASSWORD: alphapilot
+          POSTGRES_DB: alphapilot
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U alphapilot -d alphapilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6389:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+      - name: 安装后端依赖
+        run: uv sync --extra dev
+      - name: 运行 pytest
+        env:
+          ALPHAPILOT_SKIP_SECRET_VALIDATION: "1"
+          PG_USER: alphapilot
+          PG_PASSWORD: alphapilot
+          PG_HOST: localhost
+          PG_PORT: "5442"
+          PG_DB: alphapilot
+          REDIS_URL: redis://localhost:6389/0
+        run: uv run pytest tests/ -q --tb=short
+
+  webapp:
+    name: webapp 类型检查与构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: 类型检查
+        run: npm run typecheck
+      - name: 构建
+        run: npm run build
+
+  openapi-contract:
+    name: OpenAPI 契约一致性
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+      - name: 安装后端依赖
+        working-directory: backend
+        run: uv sync --extra dev
+      - name: 契约检查
+        env:
+          ALPHAPILOT_SKIP_SECRET_VALIDATION: "1"
+        run: backend/.venv/bin/python scripts/check_openapi_contract.py
+
+  alembic-migrate:
+    name: Alembic 迁移可执行
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alphapilot
+          POSTGRES_PASSWORD: alphapilot
+          POSTGRES_DB: alphapilot
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U alphapilot -d alphapilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+      - name: 安装后端依赖
+        run: uv sync --extra dev
+      - name: 空库升级并重复执行
+        env:
+          ALPHAPILOT_SKIP_SECRET_VALIDATION: "1"
+          DATABASE_URL: postgresql+psycopg2://alphapilot:alphapilot@localhost:5442/alphapilot
+          PG_USER: alphapilot
+          PG_PASSWORD: alphapilot
+          PG_HOST: localhost
+          PG_PORT: "5442"
+          PG_DB: alphapilot
+        run: |
+          uv run alembic -c src/db/alembic.ini upgrade head
+          uv run alembic -c src/db/alembic.ini upgrade head

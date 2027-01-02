@@ -55,6 +55,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/engine/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Engine Heartbeat
+         * @description 只读心跳。需要登录且具备 trade.view; 只返回当前 trading_mode。
+         */
+        get: operations["get_engine_heartbeat"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/register": {
         parameters: {
             query?: never;
@@ -714,7 +734,7 @@ export interface paths {
         };
         /**
          * Get Klines
-         * @description K线查询 (要求登录): DB 新鲜够量走库, 否则交易所直取。
+         * @description K线查询 (要求登录): DB 新鲜够量走库, 否则交易所直取。可按 market_type 区分现货与永续。
          */
         get: operations["get_klines"];
         put?: never;
@@ -809,6 +829,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{order_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Order */
+        post: operations["cancel_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk/state": {
         parameters: {
             query?: never;
@@ -842,7 +879,11 @@ export interface paths {
          */
         get: operations["get_risk_limits"];
         put?: never;
-        post?: never;
+        /**
+         * Update Risk Limits
+         * @description 运行期修改硬风控阈值: 必须 confirmation, 写前后值审计。AI 不可调用。
+         */
+        post: operations["update_risk_limits"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1042,9 +1083,29 @@ export interface paths {
         put?: never;
         /**
          * Submit Candidate
-         * @description 提交候选 (人工提案) → QUEUED。
+         * @description 提交候选 (人工提案) → QUEUED，并触发历史验证。
          */
         post: operations["submit_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/candidates/{candidate_id}/history-validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * History Validate Candidate
+         * @description 对 QUEUED 候选跑/重跑历史验证。
+         */
+        post: operations["history_validate_candidate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1062,7 +1123,7 @@ export interface paths {
         put?: never;
         /**
          * Start Candidate
-         * @description 开始影子运行: QUEUED → SHADOW。
+         * @description 开始影子运行: QUEUED → SHADOW。须 history_status=passed。
          */
         post: operations["start_candidate"];
         delete?: never;
@@ -1082,7 +1143,7 @@ export interface paths {
         put?: never;
         /**
          * Promote Candidate
-         * @description 申请灰度/上线 (admin+): SHADOW→CANARY 服务端校验门槛; CANARY→LIVE。
+         * @description 申请灰度/上线 (admin+): SHADOW→CANARY 须 canary_scope; CANARY→LIVE 校验灰度证据。
          */
         post: operations["promote_candidate"];
         delete?: never;
@@ -1102,7 +1163,7 @@ export interface paths {
         put?: never;
         /**
          * Terminate Candidate
-         * @description 终止归档 → RETIRED。
+         * @description 终止归档 → RETIRED。当前 applied 候选须先回滚。
          */
         post: operations["terminate_candidate"];
         delete?: never;
@@ -1125,6 +1186,137 @@ export interface paths {
         get: operations["lab_history"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/learning-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Learning Records
+         * @description 平仓学习记录只读列表。
+         */
+        get: operations["list_learning_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Versions
+         * @description 当前 trading_mode 的参数版本列表。
+         */
+        get: operations["list_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/versions/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active Versions
+         * @description 当前上线版本与当前灰度版本。
+         */
+        get: operations["active_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/versions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Version
+         * @description 按 slot 回滚参数版本。省略 slot 拒绝。
+         */
+        post: operations["rollback_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/evolution/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evolution Status */
+        get: operations["evolution_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/evolution/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evolution Pause */
+        post: operations["evolution_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lab/evolution/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evolution Resume */
+        post: operations["evolution_resume"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1271,6 +1463,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/commands/emergency-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emergency Stop
+         * @description 原子急停: 先同步暂停引擎, 再入队撤单/平仓。cancel_open_orders 必填。
+         */
+        post: operations["emergency_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/commands/resolve-breaker/{event_id}": {
         parameters: {
             query?: never;
@@ -1382,6 +1594,18 @@ export interface components {
             snapshot_at?: string | null;
             /** Message */
             message?: string | null;
+            /** Spot Balance Usdt */
+            spot_balance_usdt?: number | null;
+            /** Futures Wallet Usdt */
+            futures_wallet_usdt?: number | null;
+            /** Futures Margin Used */
+            futures_margin_used?: number | null;
+            /** Futures Unrealized Pnl */
+            futures_unrealized_pnl?: number | null;
+            /** Total Equity Usdt */
+            total_equity_usdt?: number | null;
+            /** Funding Pnl Today */
+            funding_pnl_today?: number | null;
         };
         /**
          * ActiveNetworkUpdate
@@ -1499,6 +1723,8 @@ export interface components {
         ClosePositionCreate: {
             /** Reason */
             reason: string;
+            /** Quantity */
+            quantity?: number | null;
         };
         /** DecisionDetailOut */
         DecisionDetailOut: {
@@ -1635,6 +1861,12 @@ export interface components {
             is_fallback: boolean;
             /** Decided At */
             decided_at: string;
+            /** Market Type */
+            market_type?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Leverage */
+            leverage?: number | null;
         };
         /** DecisionReviewRead */
         DecisionReviewRead: {
@@ -1650,6 +1882,33 @@ export interface components {
             } | null;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * EmergencyStopCreate
+         * @description POST /api/commands/emergency-stop 入参。cancel_open_orders 必填且必须是 JSON 布尔。
+         */
+        EmergencyStopCreate: {
+            /** Confirmation */
+            confirmation: string;
+            /** Reason */
+            reason: string;
+            /** Cancel Open Orders */
+            cancel_open_orders: boolean;
+        };
+        /** EngineHeartbeatRead */
+        EngineHeartbeatRead: {
+            /** Trading Mode */
+            trading_mode: string;
+            /** Engine Status */
+            engine_status: string;
+            /** Checked At */
+            checked_at: string;
+            position_monitor: components["schemas"]["LoopHeartbeatRead"];
+            strategy_loop: components["schemas"]["StrategyLoopHeartbeatRead"];
+            /** Unavailable Reasons */
+            unavailable_reasons: string[];
+            /** Grace Started At */
+            grace_started_at: string;
         };
         /**
          * EquityPointRead
@@ -1744,6 +2003,13 @@ export interface components {
             /** Volume */
             volume: number;
         };
+        /** LabActiveVersionsRead */
+        LabActiveVersionsRead: {
+            /** Trading Mode */
+            trading_mode: string;
+            live?: components["schemas"]["LabVersionRead"] | null;
+            canary?: components["schemas"]["LabVersionRead"] | null;
+        };
         /** LabCandidateCreate */
         LabCandidateCreate: {
             /** Name */
@@ -1794,6 +2060,56 @@ export interface components {
             rollback_reason?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** History Status */
+            history_status?: string | null;
+            /** History Result */
+            history_result?: {
+                [key: string]: unknown;
+            } | null;
+            /** History Checked At */
+            history_checked_at?: string | null;
+            /** Base Version Id */
+            base_version_id?: number | null;
+            /** Applied Version Id */
+            applied_version_id?: number | null;
+            /** Evidence Json */
+            evidence_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Param Changes */
+            param_changes?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Sample Scope */
+            sample_scope?: {
+                [key: string]: unknown;
+            } | null;
+            /** Sample Count */
+            sample_count?: number | null;
+            /** Generated At */
+            generated_at?: string | null;
+        };
+        /** LabEvolutionControlCreate */
+        LabEvolutionControlCreate: {
+            /** Reason */
+            reason: string;
+        };
+        /** LabEvolutionStatusRead */
+        LabEvolutionStatusRead: {
+            /** State */
+            state: string;
+            /** Paused At */
+            paused_at?: string | null;
+            /** Paused By */
+            paused_by?: string | null;
+            /** Pause Reason */
+            pause_reason?: string | null;
+            /** Last Cycle At */
+            last_cycle_at?: string | null;
+            /** Last Cycle Result */
+            last_cycle_result?: string | null;
+            /** Trading Mode */
+            trading_mode: string;
         };
         /** LabHistoryItemRead */
         LabHistoryItemRead: {
@@ -1812,6 +2128,65 @@ export interface components {
             /** At */
             at?: string | null;
         };
+        /** LabLearningRecordRead */
+        LabLearningRecordRead: {
+            /** Id */
+            id: number;
+            /** Trade Id */
+            trade_id: number;
+            /** Symbol */
+            symbol: string;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Market Type */
+            market_type?: string | null;
+            /** Position Side */
+            position_side?: string | null;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Regime At Open */
+            regime_at_open?: string | null;
+            /** Regime At Close */
+            regime_at_close?: string | null;
+            /** Reasoning Text */
+            reasoning_text?: string | null;
+            /** Reasoning Missing */
+            reasoning_missing: boolean;
+            /** Pnl */
+            pnl?: number | null;
+            /** Pnl Pct */
+            pnl_pct?: number | null;
+            /** Funding Fee Pnl */
+            funding_fee_pnl?: number | null;
+            /** Pnl Includes Funding */
+            pnl_includes_funding: boolean;
+            /** Exit Reason */
+            exit_reason?: string | null;
+            /** Parameter Version Id */
+            parameter_version_id?: number | null;
+            /** Decision Id */
+            decision_id?: number | null;
+            /** Opened At */
+            opened_at?: string | null;
+            /** Closed At */
+            closed_at?: string | null;
+        };
+        /** LabPromoteCreate */
+        LabPromoteCreate: {
+            /** Canary Scope */
+            canary_scope?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** LabRollbackCreate */
+        LabRollbackCreate: {
+            /** Reason */
+            reason: string;
+            /** Slot */
+            slot?: string | null;
+            /** Target Version Id */
+            target_version_id?: number | null;
+        };
         /** LabTerminateCreate */
         LabTerminateCreate: {
             /**
@@ -1819,6 +2194,41 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** LabVersionRead */
+        LabVersionRead: {
+            /** Version Id */
+            version_id: number;
+            /** Trading Mode */
+            trading_mode: string;
+            /** Slot */
+            slot?: string | null;
+            /** Change Type */
+            change_type: string;
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            }[];
+            /** Previous Version Id */
+            previous_version_id?: number | null;
+            /** Applied At */
+            applied_at?: string | null;
+            /** Rolled Back At */
+            rolled_back_at?: string | null;
+            /** Trigger Source */
+            trigger_source?: string | null;
+            /** Approved By */
+            approved_by?: string | null;
+            /** Candidate Id */
+            candidate_id?: number | null;
+            /** Canary Scope */
+            canary_scope?: {
+                [key: string]: unknown;
+            } | null;
+            /** Is Current Live */
+            is_current_live: boolean;
+            /** Is Current Canary */
+            is_current_canary: boolean;
         };
         /** LlmSettingsOut */
         LlmSettingsOut: {
@@ -1895,6 +2305,19 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** LoopHeartbeatRead */
+        LoopHeartbeatRead: {
+            /** Last Ok At */
+            last_ok_at?: string | null;
+            /** Interval Seconds */
+            interval_seconds: number;
+            /** Stale After Seconds */
+            stale_after_seconds: number;
+            /** Age Seconds */
+            age_seconds?: number | null;
+            /** Stale */
+            stale: boolean;
+        };
         /**
          * ManualOrderCreate
          * @description POST /api/orders 与 /api/orders/precheck 共用入参。
@@ -1933,6 +2356,14 @@ export interface components {
              * @description 人工覆盖的守卫失败项 key 列表 (服务端按 allowlist 交集裁决, 物理项与缺 SL 铁律不可覆盖)
              */
             override_checks?: string[];
+            /** Market Type */
+            market_type?: string | null;
+            /** Intent */
+            intent?: ("OPEN_LONG" | "CLOSE_LONG" | "OPEN_SHORT" | "CLOSE_SHORT" | "REDUCE") | null;
+            /** Leverage */
+            leverage?: number | null;
+            /** Margin Mode */
+            margin_mode?: ("ISOLATED" | "CROSS") | null;
         };
         /** MarketSymbolRead */
         MarketSymbolRead: {
@@ -1950,6 +2381,15 @@ export interface components {
             has_position: boolean;
             /** Regime */
             regime?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /**
+             * Market Type
+             * @default SPOT
+             */
+            market_type: string;
+            /** Status */
+            status?: string | null;
         };
         /** MonthlyPnlRead */
         MonthlyPnlRead: {
@@ -1997,6 +2437,27 @@ export interface components {
             /** Min Severity */
             min_severity?: ("info" | "warn" | "critical") | null;
         };
+        /** OrderCancelCreate */
+        OrderCancelCreate: {
+            /** Confirmation */
+            confirmation: string;
+            /**
+             * Reason
+             * @default user_cancel
+             */
+            reason: string;
+        };
+        /** OrderCancelOut */
+        OrderCancelOut: {
+            /** Order Id */
+            order_id: number;
+            /** Status */
+            status: string;
+            /** Filled Quantity */
+            filled_quantity: number;
+            /** Message */
+            message?: string | null;
+        };
         /**
          * OrderListItemRead
          * @description 订单簿表行 (联调缺口#3)。
@@ -2028,6 +2489,29 @@ export interface components {
             submitted_at: string;
             /** Filled At */
             filled_at?: string | null;
+            /**
+             * Market Type
+             * @default SPOT
+             */
+            market_type: string;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Position Side */
+            position_side?: string | null;
+            /**
+             * Reduce Only
+             * @default false
+             */
+            reduce_only: boolean;
+            /** Intent */
+            intent?: string | null;
+            /** Leverage */
+            leverage?: number | null;
+            /**
+             * Filled Quantity
+             * @default 0
+             */
+            filled_quantity: number;
         };
         /** OrderPlacedOut */
         OrderPlacedOut: {
@@ -2041,6 +2525,8 @@ export interface components {
             position_id?: number | null;
             /** Trade Id */
             trade_id?: number | null;
+            /** Market Type */
+            market_type?: string | null;
         };
         /**
          * PauseCreate
@@ -2135,6 +2621,32 @@ export interface components {
             strategy_mode?: string | null;
             /** Position Pct */
             position_pct?: number | null;
+            /**
+             * Market Type
+             * @default SPOT
+             */
+            market_type: string;
+            /** Asset Class */
+            asset_class?: string | null;
+            /**
+             * Side
+             * @default LONG
+             */
+            side: string;
+            /** Mark Price */
+            mark_price?: number | null;
+            /** Leverage */
+            leverage?: number | null;
+            /** Margin Mode */
+            margin_mode?: string | null;
+            /** Margin Usdt */
+            margin_usdt?: number | null;
+            /** Liquidation Price */
+            liquidation_price?: number | null;
+            /** Close State */
+            close_state?: string | null;
+            /** Close Reason */
+            close_reason?: string | null;
         };
         /** PrecheckOut */
         PrecheckOut: {
@@ -2249,6 +2761,29 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[EngineHeartbeatRead] */
+        Response_EngineHeartbeatRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["EngineHeartbeatRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[ExchangeSettingsOut] */
         Response_ExchangeSettingsOut_: {
             /**
@@ -2295,6 +2830,29 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[LabActiveVersionsRead] */
+        Response_LabActiveVersionsRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["LabActiveVersionsRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[LabCandidateRead] */
         Response_LabCandidateRead_: {
             /**
@@ -2315,6 +2873,29 @@ export interface components {
             /** Detailmessage */
             detailMessage?: string | null;
             data?: components["schemas"]["LabCandidateRead"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[LabEvolutionStatusRead] */
+        Response_LabEvolutionStatusRead_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["LabEvolutionStatusRead"] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -2430,6 +3011,29 @@ export interface components {
             /** Detailmessage */
             detailMessage?: string | null;
             data?: components["schemas"]["NotificationSettingsOut"] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[OrderCancelOut] */
+        Response_OrderCancelOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            data?: components["schemas"]["OrderCancelOut"] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -2877,6 +3481,54 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /** Response[list[LabLearningRecordRead]] */
+        Response_list_LabLearningRecordRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["LabLearningRecordRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** Response[list[LabVersionRead]] */
+        Response_list_LabVersionRead__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Code
+             * @default 0
+             */
+            code: string;
+            /**
+             * Message
+             * @default 成功
+             */
+            message: string;
+            /** Detailmessage */
+            detailMessage?: string | null;
+            /** Data */
+            data?: components["schemas"]["LabVersionRead"][] | null;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /** Response[list[MarketSymbolRead]] */
         Response_list_MarketSymbolRead__: {
             /**
@@ -3045,6 +3697,16 @@ export interface components {
             /** Request Id */
             request_id?: string | null;
         };
+        /**
+         * ResumeCreate
+         * @description POST /api/commands/resume 入参; 急停后只允许人工恢复, 需二次确认。
+         */
+        ResumeCreate: {
+            /** Reason */
+            reason: string;
+            /** Confirmation */
+            confirmation: string;
+        };
         /** RiskEventRead */
         RiskEventRead: {
             /** Id */
@@ -3094,6 +3756,22 @@ export interface components {
             sl_atr_min_mult?: number | null;
             /** Sl Atr Max Mult */
             sl_atr_max_mult?: number | null;
+            /** Max Leverage Crypto */
+            max_leverage_crypto?: number | null;
+            /** Max Leverage Stock Token */
+            max_leverage_stock_token?: number | null;
+            /** Default Leverage Crypto */
+            default_leverage_crypto?: number | null;
+            /** Default Leverage Stock Token */
+            default_leverage_stock_token?: number | null;
+            /** Margin Mode Default */
+            margin_mode_default?: string | null;
+            /** Max Futures Margin Pct */
+            max_futures_margin_pct?: number | null;
+            /** Max Futures Gross Exposure Pct */
+            max_futures_gross_exposure_pct?: number | null;
+            /** Funding Rate Open Block */
+            funding_rate_open_block?: number | null;
         };
         /** RiskStateOut */
         RiskStateOut: {
@@ -3186,6 +3864,21 @@ export interface components {
             /** Desc */
             desc: string;
         };
+        /** StrategyLoopHeartbeatRead */
+        StrategyLoopHeartbeatRead: {
+            /** Last Ok At */
+            last_ok_at?: string | null;
+            /** Interval Seconds */
+            interval_seconds: number;
+            /** Stale After Seconds */
+            stale_after_seconds: number;
+            /** Age Seconds */
+            age_seconds?: number | null;
+            /** Stale */
+            stale: boolean;
+            /** Last Result */
+            last_result?: string | null;
+        };
         /** StrategyToggleOut */
         StrategyToggleOut: {
             /** Ok */
@@ -3234,6 +3927,17 @@ export interface components {
             sort_order: number;
             /** Notes */
             notes?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /**
+             * Market Type
+             * @default SPOT
+             */
+            market_type: string;
+            /** Exchange Symbol */
+            exchange_symbol?: string | null;
+            /** Max Leverage Override */
+            max_leverage_override?: number | null;
         };
         /**
          * SymbolConfigUpdate
@@ -3256,6 +3960,18 @@ export interface components {
             sort_order?: number | null;
             /** Notes */
             notes?: string | null;
+            /** Asset Class */
+            asset_class?: string | null;
+            /** Market Type */
+            market_type?: string | null;
+            /** Exchange Symbol */
+            exchange_symbol?: string | null;
+            /** Max Leverage Override */
+            max_leverage_override?: number | null;
+            /** Status */
+            status?: string | null;
+            /** Corporate Action */
+            corporate_action?: string | null;
         };
         /** TickerOut */
         TickerOut: {
@@ -3312,6 +4028,22 @@ export interface components {
             closed_at: string;
             /** Holding Seconds */
             holding_seconds?: number | null;
+            /**
+             * Market Type
+             * @default SPOT
+             */
+            market_type: string;
+            /** Asset Class */
+            asset_class?: string | null;
+            /**
+             * Position Side
+             * @default LONG
+             */
+            position_side: string;
+            /** Leverage */
+            leverage?: number | null;
+            /** Funding Pnl */
+            funding_pnl?: number | null;
         };
         /**
          * TradingMode
@@ -3493,6 +4225,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_engine_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_EngineHeartbeatRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4153,6 +4918,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                market_type?: string | null;
+                symbol?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -4751,6 +5518,8 @@ export interface operations {
                 symbol: string;
                 interval?: string;
                 limit?: number;
+                /** @description SPOT / USDM_PERP / USDM_DELIVERY; 省略时按 SPOT 兼容 */
+                market_type?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -4786,6 +5555,7 @@ export interface operations {
         parameters: {
             query: {
                 symbol: string;
+                market_type?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -4891,6 +5661,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                market_type?: string | null;
+                symbol?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -4959,6 +5731,45 @@ export interface operations {
             };
         };
     };
+    cancel_order: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderCancelCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_OrderCancelOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_risk_state: {
         parameters: {
             query?: never;
@@ -5004,6 +5815,45 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_RiskLimitsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_risk_limits: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5455,7 +6305,11 @@ export interface operations {
     };
     list_candidates: {
         parameters: {
-            query?: never;
+            query?: {
+                stage?: string | null;
+                source?: string | null;
+                history_status?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -5502,6 +6356,41 @@ export interface operations {
                 "application/json": components["schemas"]["LabCandidateCreate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabCandidateRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_validate_candidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                candidate_id: number;
+            };
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5571,7 +6460,11 @@ export interface operations {
                 ap_token?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LabPromoteCreate"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5654,6 +6547,259 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Response_list_LabHistoryItemRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_learning_records: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+                market_type?: string | null;
+                asset_class?: string | null;
+                position_side?: string | null;
+                from?: string | null;
+                to?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_LabLearningRecordRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_list_LabVersionRead__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    active_versions: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabActiveVersionsRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_version: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabRollbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabActiveVersionsRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evolution_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabEvolutionStatusRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evolution_pause: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabEvolutionControlCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabEvolutionStatusRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evolution_resume: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabEvolutionControlCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Response_LabEvolutionStatusRead_"];
                 };
             };
             /** @description Validation Error */
@@ -5921,6 +7067,43 @@ export interface operations {
             };
         };
     };
+    emergency_stop: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ap_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmergencyStopCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resolve_breaker: {
         parameters: {
             query?: never;
@@ -6010,7 +7193,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PauseCreate"];
+                "application/json": components["schemas"]["ResumeCreate"];
             };
         };
         responses: {
