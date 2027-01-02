@@ -33,8 +33,8 @@
 
 | 类型 | 下一条编号 |
 |------|------------|
-| 教训 | L-0012 |
-| 候选 | C-0002 |
+| 教训 | L-0016 |
+| 候选 | C-0005 |
 | 提议 | P-0001 |
 
 ---
@@ -56,12 +56,19 @@
 | L-0009 | PR 审查退回 | 父 issue #10 / 子 issue #13 | https://github.com/danerlt/alpha-pilot/issues/13#issuecomment-8208343027 |
 | L-0010 | 测试退回 | 父 issue #10 / 子 issue #14 | https://github.com/danerlt/alpha-pilot/issues/14#issuecomment-8208078605 |
 | L-0011 | 合并后出问题 | issue #22 | https://github.com/danerlt/alpha-pilot/actions/runs/52744275749 |
+| L-0012 | 方案预审退回 | issue #24 | https://github.com/danerlt/alpha-pilot/issues/24#issuecomment-8300272811 |
+| L-0013 | PR 审查退回 | issue #24 | https://github.com/danerlt/alpha-pilot/issues/24#issuecomment-8300838291 |
+| L-0014 | 方案预审退回 | issue #26 | https://github.com/danerlt/alpha-pilot/issues/26#issuecomment-8301475390 |
+| L-0015 | PR 审查退回 | issue #26 | https://github.com/danerlt/alpha-pilot/issues/26#issuecomment-8302084483 |
 
 ### 3.2 候选检查项
 
 | 编号 | 当前状态 | 适用角色 | 来源教训 |
 |------|----------|----------|----------|
 | C-0001 | 隔离中 | 前端 | L-0003、L-0010 |
+| C-0002 | 隔离中 | 全栈开发 | L-0001、L-0002、L-0007、L-0012、L-0014 |
+| C-0003 | 隔离中 | 全栈开发 | L-0006、L-0015 |
+| C-0004 | 隔离中 | 全栈开发 | L-0004、L-0013 |
 
 ### 3.3 规则提议
 
