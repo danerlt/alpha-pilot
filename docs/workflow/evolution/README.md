@@ -33,7 +33,7 @@
 
 | 类型 | 下一条编号 |
 |------|------------|
-| 教训 | L-0011 |
+| 教训 | L-0012 |
 | 候选 | C-0002 |
 | 提议 | P-0001 |
 
@@ -55,6 +55,7 @@
 | L-0008 | 测试退回 | 父 issue #10 / 子 issue #13 | https://github.com/danerlt/alpha-pilot/issues/13#issuecomment-8208062775 |
 | L-0009 | PR 审查退回 | 父 issue #10 / 子 issue #13 | https://github.com/danerlt/alpha-pilot/issues/13#issuecomment-8208343027 |
 | L-0010 | 测试退回 | 父 issue #10 / 子 issue #14 | https://github.com/danerlt/alpha-pilot/issues/14#issuecomment-8208078605 |
+| L-0011 | 合并后出问题 | issue #22 | https://github.com/danerlt/alpha-pilot/actions/runs/52744275749 |
 
 ### 3.2 候选检查项
 
